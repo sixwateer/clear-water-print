@@ -229,6 +229,17 @@ body.mode-batch #btnProcess{display:none}
 .prog{margin-top:12px}
 
 
+/* 批量预览卡片：与单图对比区同一套版式，仅补页码导航与说明行 */
+.bp-nav{display:flex;align-items:center;gap:8px}
+.bp-page{font-size:12px;color:var(--ink-2);min-width:92px;text-align:center;white-space:nowrap}
+.bp-note{text-align:center;font-size:11.5px;color:var(--ink-3);margin-top:10px;min-height:17px}
+.bp-note.warn{color:#8A6A20}
+#bpSection .result-actions .dl-hint{width:100%;margin-top:2px}
+@media(max-width:560px){
+  .bp-nav .mini-btn{padding:5px 8px;font-size:11px}
+  .bp-page{min-width:66px;font-size:11px}
+}
+
 /* ============================================================
    流程状态提示 + 下载闸门 + 图标替换（新增，独立类名）
    ============================================================ */
@@ -359,14 +370,6 @@ body.mode-batch #btnProcess{display:none}
             </div>
             <div class="prog"><div class="prog-bar" id="progBar"></div></div>
             <div class="prog-text" id="progText">等待开始</div>
-            <div class="batch-export" id="batchConfirm">
-              <button class="btn-primary" id="btnBatchConfirm" type="button" style="width:auto;padding:11px 20px">预览满意，启用导出</button>
-              <span class="dl-hint" style="text-align:left;margin:0">结果已生成但未启用导出；先翻页看效果，确认后再点这里</span>
-            </div>
-            <div class="batch-export" id="batchExport">
-              <button class="btn-primary" id="btnZip" type="button" style="width:auto;padding:11px 20px">下载 ZIP（全部图片）</button>
-              <button class="tool" id="btnPdf" type="button" style="padding:11px 20px">下载合成 PDF</button>
-            </div>
           </div>
         </div>
 
@@ -445,6 +448,39 @@ body.mode-batch #btnProcess{display:none}
           <button class="btn-primary" id="btnConfirm" type="button" style="width:auto;padding:12px 28px;display:none">确认满意，启用下载</button>
           <button class="tool" style="padding:12px 24px" onclick="resetAll()">处理下一张</button>
           <div class="dl-hint" id="dlHint"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="compare-section" id="bpSection">
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">修复前后对比 <span class="hint-mini">· 拖动中间的白线查看细节</span></div>
+        <div class="bp-nav">
+          <button class="mini-btn" id="bpPrev" type="button">‹ 上一页</button>
+          <span class="bp-page" id="bpPageInfo">第 1 / 1 页</span>
+          <button class="mini-btn" id="bpNext" type="button">下一页 ›</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="compare-box" id="bpBox">
+          <img id="bpAfter" alt="修复后">
+          <div class="compare-overlay"><img id="bpBefore" alt="修复前"></div>
+          <span class="tag before">原图</span><span class="tag after">修复后</span>
+          <div class="compare-handle" id="bpHandle" style="left:50%"></div>
+        </div>
+        <div class="bp-note" id="bpNote"></div>
+        <div class="result-actions" id="batchConfirm" style="display:none">
+          <button class="btn-primary" id="btnBatchConfirm" type="button" style="width:auto;padding:12px 28px">确认满意，启用导出</button>
+          <div class="dl-hint">结果已生成但未启用导出；先翻页比对，满意后再点这里</div>
+        </div>
+        <div class="result-actions" id="batchExport" style="display:none">
+          <button class="btn-primary" id="btnZip" type="button" style="width:auto;padding:12px 28px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+            下载 ZIP（全部图片）
+          </button>
+          <button class="tool" id="btnPdf" type="button" style="padding:12px 24px">下载合成 PDF</button>
         </div>
       </div>
     </div>
@@ -1661,6 +1697,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     $('fileInfo').textContent = p.name + ' · ' + p.w + '×' + p.h;
     draw();
     renderStrip();
+    if ($('bpSection') && $('bpSection').classList.contains('active')) renderPreview();
     updateRunBtn();
   }
 
@@ -1784,7 +1821,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       var okCount = B.pages.filter(function (q) { return q.resultPng; }).length;
       setProgress(1, 1, '完成：' + okCount + ' 页已修复 · 用时 ' + B.ms + ' 毫秒' + (failed.length ? ' · 失败 ' + failed.join(',') : ''));
       B.confirmed = false; syncExportGate();
+      renderPreview();
+      showPreview(true);
       setFlow(4);
+      var sec = $('bpSection');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
       if (window.__JX_FLOW_SET) window.__JX_FLOW_SET('preview');
       toast('批量修复完成 · ' + okCount + ' 页 · ' + B.ms + 'ms，确认满意后再导出');
     } catch (e) {
@@ -1890,6 +1931,58 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     S.rects = canonicalToStage();
     draw(); updateRunBtn();
     toast('已采用「' + c.name + '」候选框');
+  }
+
+  /* ---------------- 预览卡片（沿用单图对比区版式） ---------------- */
+  function renderPreview() {
+    var p = B.pages[B.cur]; if (!p) return;
+    var sec = $('bpSection'); if (!sec) return;
+    $('bpBefore').src = p.png;
+    $('bpAfter').src = p.resultPng || p.png;
+    $('bpBefore').style.clipPath = 'inset(0 50% 0 0)';
+    $('bpHandle').style.left = '50%';
+    $('bpPageInfo').textContent = '第 ' + (B.cur + 1) + ' / ' + B.pages.length + ' 页';
+    var note = $('bpNote');
+    if (p.skipped) { note.textContent = '本页已跳过：导出时保留原图'; note.className = 'bp-note warn'; }
+    else if (!p.resultPng) { note.textContent = '本页尚未处理'; note.className = 'bp-note'; }
+    else { note.textContent = ''; note.className = 'bp-note'; }
+    $('bpPrev').disabled = B.cur <= 0;
+    $('bpNext').disabled = B.cur >= B.pages.length - 1;
+  }
+
+  function showPreview(open) {
+    var sec = $('bpSection'); if (!sec) return;
+    sec.classList.toggle('active', !!open);
+  }
+
+  var bpDrag = false;
+  function bpSlide(e) {
+    var box = $('bpBox'); if (!box) return;
+    var r = box.getBoundingClientRect(); if (!r.width) return;
+    var cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    cx = Math.max(0, Math.min(r.width, cx));
+    var pct = cx / r.width * 100;
+    $('bpBefore').style.clipPath = 'inset(0 ' + (100 - pct) + '% 0 0)';
+    $('bpHandle').style.left = pct + '%';
+  }
+
+  function bindPreview() {
+    var box = $('bpBox'), handle = $('bpHandle');
+    if (!box || !handle) return;
+    handle.addEventListener('mousedown', function (e) { e.preventDefault(); bpDrag = true; });
+    box.addEventListener('mousedown', function (e) { bpDrag = true; bpSlide(e); });
+    window.addEventListener('mousemove', function (e) { if (bpDrag) bpSlide(e); });
+    window.addEventListener('mouseup', function () { bpDrag = false; });
+    box.addEventListener('touchstart', function (e) { bpDrag = true; bpSlide(e); }, { passive: true });
+    window.addEventListener('touchmove', function (e) { if (bpDrag) bpSlide(e); }, { passive: true });
+    window.addEventListener('touchend', function () { bpDrag = false; });
+
+    $('bpPrev').addEventListener('click', function () {
+      if (B.cur > 0) showPage(B.cur - 1);
+    });
+    $('bpNext').addEventListener('click', function () {
+      if (B.cur < B.pages.length - 1) showPage(B.cur + 1);
+    });
   }
 
   /* ---------------- 缩略图条 ---------------- */
@@ -2015,6 +2108,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     stage.width = stage.height = 0;
     $('editor').classList.remove('active');
     $('batchDrop').style.display = '';
+    showPreview(false);
     $('pageStrip').innerHTML = '';
     $('candRow').style.display = 'none';
     $('batchWork').style.display = 'none';
@@ -2058,6 +2152,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     stage.width = stage.height = 0;
     $('editor').classList.remove('active');
     $('batchPanel').style.display = 'none';
+    showPreview(false);
     // 恢复单图
     if (B.snap && B.snap.img) {
       baseImage = B.snap.img;
@@ -2177,6 +2272,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       ctx.restore();
     };
 
+    bindPreview();
     loadTpl();
   }
 

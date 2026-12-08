@@ -75,6 +75,7 @@ def build() -> Path:
     ui = read(HERE / "batch_ui.html")
     ui2 = read(HERE / "flow_ui.html")
     panel2 = read(HERE / "flow_panel.html")
+    preview = read(HERE / "preview_section.html")
     module = read(HERE / "batch_module.js")
     gate = read(HERE / "flow_gate.js")
 
@@ -91,6 +92,9 @@ def build() -> Path:
 
     # 3) 批量面板（放在画布编辑器之上）
     html = inject_once(html, '        <div class="editor" id="editor">', ui + "\n", "before")
+
+    # 3.35) 批量预览卡片：沿用单图对比区的版式（插在帮助区之前）
+    html = inject_once(html, '  <section class="help">', preview, "before")
 
     # 3.4) 补一句场景建议：纯色浅底上的角标/细字，快速填充比智能修复更干净（实测结论）
     md_old = "average: '直接取边缘颜色平铺填充，速度最快，适合面积很小、背景单一的水印。',"

@@ -199,6 +199,48 @@ function ok(name, cond, msg) {
   }));
   ok('批量确认后出现导出按钮', bDone.exportShown && bDone.state === 'done', JSON.stringify(bDone));
 
+  /* ---------- 9. 预览卡片沿用了单图对比区的版式与交互 ---------- */
+  const pv = await page.evaluate(() => {
+    const sec = document.getElementById('bpSection');
+    return {
+      active: sec.classList.contains('active'),
+      info: document.getElementById('bpPageInfo').textContent,
+      beforeLen: (document.getElementById('bpBefore').src || '').length,
+      afterLen: (document.getElementById('bpAfter').src || '').length,
+      clip: document.getElementById('bpBefore').style.clipPath,
+      hasTags: document.querySelectorAll('#bpSection .tag').length,
+      hasHandle: !!document.getElementById('bpHandle')
+    };
+  });
+  ok('批量生成后自动打开预览卡片', pv.active, String(pv.active));
+  ok('页码显示“第 1 / 10 页”', /第 1 \/ 10 页/.test(pv.info), pv.info);
+  ok('卡片含原图/修复后标签与拖动手柄', pv.hasTags === 2 && pv.hasHandle);
+  ok('两侧均已载入图片（原图 / 结果）', pv.beforeLen > 1000 && pv.afterLen > 1000);
+  ok('默认左右各半（clip 50%）', /50%/.test(pv.clip), pv.clip);
+
+  await page.click('#bpNext');
+  await new Promise(r => setTimeout(r, 400));
+  const pv2 = await page.evaluate(() => ({
+    info: document.getElementById('bpPageInfo').textContent,
+    afterSame: document.getElementById('bpAfter').src === document.getElementById('bpBefore').src
+  }));
+  ok('“下一页”可翻页并同步预览', /第 2 \/ 10 页/.test(pv2.info), pv2.info);
+  ok('翻页后仍展示该页的修复结果', !pv2.afterSame);
+
+  // 先把对比图滚到视口中间，否则鼠标坐标会落在窗口外
+  await page.evaluate(() => document.getElementById('bpBox').scrollIntoView({ block: 'center' }));
+  await new Promise(r => setTimeout(r, 300));
+  const boxRect = await page.evaluate(() => {
+    const r = document.getElementById('bpBox').getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height, vh: window.innerHeight };
+  });
+  await page.mouse.move(boxRect.x + boxRect.w * 0.5, boxRect.y + boxRect.h * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(boxRect.x + boxRect.w * 0.25, boxRect.y + boxRect.h * 0.5, { steps: 6 });
+  await page.mouse.up();
+  const clip2 = await page.evaluate(() => document.getElementById('bpBefore').style.clipPath);
+  ok('拖动白线可调整对比位置', /7[0-9]/.test(clip2) && !/50%/.test(clip2), clip2 + ' box=' + JSON.stringify(boxRect));
+
   /* ---------- 9. 无报错 ---------- */
   ok('全程无 JS 报错', errors.length === 0, errors.slice(0, 2).join(' | '));
 

@@ -58,9 +58,15 @@ const CHROME = [
   await new Promise(r => setTimeout(r, 300));
   await page.screenshot({ path: path.join(OUTDIR, '批量模式_预览待确认.png') });
 
+  // 预览卡片整体（沿用单图对比区版式）；等提示条消失，避免遮住按钮
+  await new Promise(r => setTimeout(r, 2800));
+  const secEl = await page.$('#bpSection');
+  if (secEl) await secEl.screenshot({ path: path.join(OUTDIR, '批量模式_预览卡片.png') });
+
   await page.click('#btnBatchConfirm');
-  await new Promise(r => setTimeout(r, 400));
+  await new Promise(r => setTimeout(r, 2800));
   await page.screenshot({ path: path.join(OUTDIR, '批量模式_完成.png') });
+  if (secEl) await secEl.screenshot({ path: path.join(OUTDIR, '批量模式_预览卡片_已确认.png') });
 
   // 导出第 2 页修复前后裁剪图
   const crops = await page.evaluate(async () => {

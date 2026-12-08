@@ -1,0 +1,33 @@
+  <section class="compare-section" id="bpSection">
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">修复前后对比 <span class="hint-mini">· 拖动中间的白线查看细节</span></div>
+        <div class="bp-nav">
+          <button class="mini-btn" id="bpPrev" type="button">‹ 上一页</button>
+          <span class="bp-page" id="bpPageInfo">第 1 / 1 页</span>
+          <button class="mini-btn" id="bpNext" type="button">下一页 ›</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="compare-box" id="bpBox">
+          <img id="bpAfter" alt="修复后">
+          <div class="compare-overlay"><img id="bpBefore" alt="修复前"></div>
+          <span class="tag before">原图</span><span class="tag after">修复后</span>
+          <div class="compare-handle" id="bpHandle" style="left:50%"></div>
+        </div>
+        <div class="bp-note" id="bpNote"></div>
+        <div class="result-actions" id="batchConfirm" style="display:none">
+          <button class="btn-primary" id="btnBatchConfirm" type="button" style="width:auto;padding:12px 28px">确认满意，启用导出</button>
+          <div class="dl-hint">结果已生成但未启用导出；先翻页比对，满意后再点这里</div>
+        </div>
+        <div class="result-actions" id="batchExport" style="display:none">
+          <button class="btn-primary" id="btnZip" type="button" style="width:auto;padding:12px 28px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+            下载 ZIP（全部图片）
+          </button>
+          <button class="tool" id="btnPdf" type="button" style="padding:12px 24px">下载合成 PDF</button>
+        </div>
+      </div>
+    </div>
+  </section>
+

@@ -208,6 +208,7 @@
     $('fileInfo').textContent = p.name + ' · ' + p.w + '×' + p.h;
     draw();
     renderStrip();
+    if ($('bpSection') && $('bpSection').classList.contains('active')) renderPreview();
     updateRunBtn();
   }
 
@@ -331,7 +332,11 @@
       var okCount = B.pages.filter(function (q) { return q.resultPng; }).length;
       setProgress(1, 1, '完成：' + okCount + ' 页已修复 · 用时 ' + B.ms + ' 毫秒' + (failed.length ? ' · 失败 ' + failed.join(',') : ''));
       B.confirmed = false; syncExportGate();
+      renderPreview();
+      showPreview(true);
       setFlow(4);
+      var sec = $('bpSection');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'center' });
       if (window.__JX_FLOW_SET) window.__JX_FLOW_SET('preview');
       toast('批量修复完成 · ' + okCount + ' 页 · ' + B.ms + 'ms，确认满意后再导出');
     } catch (e) {
@@ -437,6 +442,58 @@
     S.rects = canonicalToStage();
     draw(); updateRunBtn();
     toast('已采用「' + c.name + '」候选框');
+  }
+
+  /* ---------------- 预览卡片（沿用单图对比区版式） ---------------- */
+  function renderPreview() {
+    var p = B.pages[B.cur]; if (!p) return;
+    var sec = $('bpSection'); if (!sec) return;
+    $('bpBefore').src = p.png;
+    $('bpAfter').src = p.resultPng || p.png;
+    $('bpBefore').style.clipPath = 'inset(0 50% 0 0)';
+    $('bpHandle').style.left = '50%';
+    $('bpPageInfo').textContent = '第 ' + (B.cur + 1) + ' / ' + B.pages.length + ' 页';
+    var note = $('bpNote');
+    if (p.skipped) { note.textContent = '本页已跳过：导出时保留原图'; note.className = 'bp-note warn'; }
+    else if (!p.resultPng) { note.textContent = '本页尚未处理'; note.className = 'bp-note'; }
+    else { note.textContent = ''; note.className = 'bp-note'; }
+    $('bpPrev').disabled = B.cur <= 0;
+    $('bpNext').disabled = B.cur >= B.pages.length - 1;
+  }
+
+  function showPreview(open) {
+    var sec = $('bpSection'); if (!sec) return;
+    sec.classList.toggle('active', !!open);
+  }
+
+  var bpDrag = false;
+  function bpSlide(e) {
+    var box = $('bpBox'); if (!box) return;
+    var r = box.getBoundingClientRect(); if (!r.width) return;
+    var cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    cx = Math.max(0, Math.min(r.width, cx));
+    var pct = cx / r.width * 100;
+    $('bpBefore').style.clipPath = 'inset(0 ' + (100 - pct) + '% 0 0)';
+    $('bpHandle').style.left = pct + '%';
+  }
+
+  function bindPreview() {
+    var box = $('bpBox'), handle = $('bpHandle');
+    if (!box || !handle) return;
+    handle.addEventListener('mousedown', function (e) { e.preventDefault(); bpDrag = true; });
+    box.addEventListener('mousedown', function (e) { bpDrag = true; bpSlide(e); });
+    window.addEventListener('mousemove', function (e) { if (bpDrag) bpSlide(e); });
+    window.addEventListener('mouseup', function () { bpDrag = false; });
+    box.addEventListener('touchstart', function (e) { bpDrag = true; bpSlide(e); }, { passive: true });
+    window.addEventListener('touchmove', function (e) { if (bpDrag) bpSlide(e); }, { passive: true });
+    window.addEventListener('touchend', function () { bpDrag = false; });
+
+    $('bpPrev').addEventListener('click', function () {
+      if (B.cur > 0) showPage(B.cur - 1);
+    });
+    $('bpNext').addEventListener('click', function () {
+      if (B.cur < B.pages.length - 1) showPage(B.cur + 1);
+    });
   }
 
   /* ---------------- 缩略图条 ---------------- */
@@ -562,6 +619,7 @@
     stage.width = stage.height = 0;
     $('editor').classList.remove('active');
     $('batchDrop').style.display = '';
+    showPreview(false);
     $('pageStrip').innerHTML = '';
     $('candRow').style.display = 'none';
     $('batchWork').style.display = 'none';
@@ -605,6 +663,7 @@
     stage.width = stage.height = 0;
     $('editor').classList.remove('active');
     $('batchPanel').style.display = 'none';
+    showPreview(false);
     // 恢复单图
     if (B.snap && B.snap.img) {
       baseImage = B.snap.img;
@@ -724,6 +783,7 @@
       ctx.restore();
     };
 
+    bindPreview();
     loadTpl();
   }
 

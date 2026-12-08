@@ -129,7 +129,7 @@ python server.py
 | HTML 普通版算法等价 | `node test_normal_page.js`（与优化前备份逐字节比对） | **22/22** 通过 |
 | HTML 普通版页面 | 无头浏览器跑完整流程（含三框/闭合轮廓去除还原） | **17/17** 端到端通过 |
 | **PDF 多页批量** | `node test_batch_e2e.js`（真实 Chrome：拆页→同步框选→跳过→修复→ZIP/PDF） | **31/31** 通过 |
-| **预览确认闸门** | `node test_flow_gate.js`（状态提示/确认前禁用/无自动下载/图标替换） | **24/24** 通过 |
+| **预览确认闸门** | `node test_flow_gate.js`（状态提示/确认前禁用/无自动下载/图标替换/批量预览卡片） | **32/32** 通过 |
 | 小程序版 | `node tests/test_new_features.js`（框架/提示词/手势/严格框内） | **11/11** 通过 |
 | 小程序线条去除 | `node tests/test_line_inpaint.js` | **13/13** 通过 |
 | 后端核心流程 | `python tests/test_orchestrator.py` | **11/11** 通过 |
