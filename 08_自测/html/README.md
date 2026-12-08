@@ -11,13 +11,30 @@ python prepare.py     # 把真实测试图转成 _tmp/wood.bin（8.3MB，临时�
 node run.js           # 18 项断言（6 场景 × 3 模式），有失败时退出码为 1
 python compare.py     # 生成 对比图.png（前 3 个场景，上原图下修复后）
 python make_e2e.py    # 生成浏览器端到端测试页 _tmp/e2e.html
-node test_backend_page.js   # 后端对接版：框架/提示词/多框/线条去除 16 项
+node test_backend_page.js   # 后端对接版：框架/提示词/多框/线条去除 18 项
 node test_backend_align.js  # 后端版 vs 11:06 定稿：lineRemove/repair/交互逐字节一致 14 项
-node test_normal_page.js    # 普通版(2)：优化前后行为等价 + 结构回归 22 项
+node test_normal_page.js    # 普通版：优化前后行为等价 + 结构回归 22 项
+
+# —— PDF / 多页批量（真实 Chrome 端到端，31 项）——
+python ../fixtures/make_test_pdf.py   # 生成 10 页测试 PDF（纯标准库）
+node test_batch_e2e.js                # 拆页→同步框选→跳过→修复→ZIP/PDF 全流程
+node batch_visual.js                  # 生成界面截图与前后对比图（人工复核用）
 ```
 
-`test_normal_page.js` 测的是当前权威文件
-`净像去水印_普通版_双击即用(2).html`：它把优化前备份
+批量模式依赖 `08_自测/_tools/node_modules/puppeteer-core`（只装客户端，不下载浏览器，
+复用本机 Chrome/Edge）。首次运行：
+
+```bash
+cd 08_自测/_tools && npm install puppeteer-core@23 --no-audit --no-fund
+```
+
+`test_batch_e2e.js` 覆盖：库内联可用、单图模式回归、拆页页数与尺寸、缩略图条、
+候选框命中、跨页等比同步、跳过页在 ZIP 中等于原图（逐字节）、
+**批量结果与单图 `repair()` 逐像素一致**、水印区亮像素下降、ZIP 条目数、
+PDF 页数与 DPI 换算、多图输入、模板存取、模式来回切换、无 JS 报错、无外部网络请求。
+
+`test_normal_page.js` 测的是当前交付文件
+`02_HTML版/净像去水印_普通版_双击即用.html`：它把优化前备份
 `_tmp/normal_before_optimize.html` 与新版本同时载入沙箱，对三模式共 72 组
 随机输入逐字节比对 `lineRemove` 输出，并断言 11 个矩形/共用算法函数逐字未变、
 `S`/`CONFIG` 字段未变、`FILL` 常量数值与矩形路径一致、贴边/退化多边形边界安全。

@@ -1,0 +1,753 @@
+/* ============================================================
+   净像 · PDF / 多页批量模式（增强版 C）
+   ------------------------------------------------------------
+   设计约束（不可违反）：
+   1) 单图模式的算法与交互一个字都不改；本模块只“借用”现有
+      画布（#stage）与框选交互（down/move/up 写入 S.rects）。
+   2) 批量修复必须复用 smartFill / fillAverage / fillTexture / sharpen，
+      参数取 CONFIG.autoIterations / CONFIG.sharpenAmount，不另起算法。
+   3) 全程本地：PDF 用 pdf.js 在浏览器里拆页，导出用 JSZip / pdf-lib，
+      不发起任何网络请求。
+   4) 超 20 页按 5 页一块处理，处理完即释放位图，内存不随页数线性增长。
+   ============================================================ */
+(function () {
+  'use strict';
+  if (window.__JX_BATCH__) return;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var DPI_DEFAULT = 200;
+  var CHUNK = 5;
+  var TPL_KEY = 'jx_batch_tpl_v1';
+
+  var B = window.__JX_BATCH__ = {
+    active: false,          // 是否处于批量模式
+    busy: false,            // 处理中
+    pages: [],              // [{png,thumb,w,h,name,skipped,resultPng,cands}]
+    cur: 0,                 // 当前显示页
+    canonical: [],          // 归一化矩形（0..1），全页共享
+    cands: [],              // 当前页候选框（归一化）
+    tpl: [],                // 模板列表
+    snap: null,             // 切到批量前的单图状态快照
+    ms: 0
+  };
+
+  /* ---------------- 基础工具 ---------------- */
+  function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function b64ToU8(b64) {
+    var bin = atob(b64), n = bin.length, u8 = new Uint8Array(n);
+    for (var i = 0; i < n; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+  function dataURLToU8(url) {
+    var i = url.indexOf(',');
+    return b64ToU8(url.slice(i + 1));
+  }
+  function loadImg(src) {
+    return new Promise(function (res, rej) {
+      var im = new Image();
+      im.onload = function () { res(im); };
+      im.onerror = function () { rej(new Error('图片解码失败')); };
+      im.src = src;
+    });
+  }
+  async function decodeToCanvas(dataURL) {
+    var im = await loadImg(dataURL);
+    var c = document.createElement('canvas');
+    c.width = im.naturalWidth; c.height = im.naturalHeight;
+    c.getContext('2d').drawImage(im, 0, 0);
+    return c;
+  }
+  function makeThumb(canvas) {
+    var w = 132, h = Math.max(1, Math.round(canvas.height * w / canvas.width));
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    var x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+    x.drawImage(canvas, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.72);
+  }
+  function setProgress(cur, total, label) {
+    var p = total ? Math.round(cur / total * 100) : 0;
+    var bar = $('progBar'), txt = $('progText');
+    if (bar) bar.style.width = p + '%';
+    if (txt) txt.textContent = label || ('正在处理第 ' + cur + '/' + total + ' 页');
+  }
+
+  /* ---------------- pdf.js worker：Blob 内联 ---------------- */
+  var workerReady = false;
+  function initPdfWorker() {
+    if (workerReady || !window.pdfjsLib) return;
+    var holder = $('pdfWorkerSrc');   // 构建时把 worker 源码原样内联（不做 base64，省 30% 体积）
+    if (!holder) return;
+    try {
+      var src = holder.textContent || '';
+      if (!src) return;
+      var blob = new Blob([src], { type: 'application/javascript' });
+      pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
+      workerReady = true;
+    } catch (e) { console.warn('worker 内联失败，将退回主线程解析', e); }
+  }
+
+  /* ---------------- 拆页 ---------------- */
+  var MAX_SIDE = 2600;   // 单页最长边上限，防超大页爆内存
+  async function pdfToPages(buf, name) {
+    initPdfWorker();
+    var task = pdfjsLib.getDocument({ data: buf, isEvalSupported: false });
+    var pdf = await task.promise;
+    var total = pdf.numPages;
+    for (var i = 1; i <= total; i++) {
+      setProgress(i - 1, total, '正在拆页 ' + i + '/' + total);
+      var page = await pdf.getPage(i);
+      var vp1 = page.getViewport({ scale: 1 });
+      var scale = Math.min(2, MAX_SIDE / Math.max(vp1.width, vp1.height));
+      var vp = page.getViewport({ scale: scale });
+      var c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      B.pages.push({
+        png: c.toDataURL('image/png'), thumb: makeThumb(c),
+        w: c.width, h: c.height, name: name + ' · 第 ' + i + ' 页',
+        skipped: false, resultPng: null, cands: null
+      });
+      c.width = c.height = 0;
+      page.cleanup();
+      await tick();
+    }
+    setProgress(total, total, '拆页完成，共 ' + total + ' 页');
+    try { pdf.destroy(); } catch (e) { }
+  }
+
+  async function imageFileToPage(file) {
+    var src = await new Promise(function (res, rej) {
+      var fr = new FileReader();
+      fr.onload = function () { res(fr.result); };
+      fr.onerror = rej;
+      fr.readAsDataURL(file);
+    });
+    var im = await loadImg(src);
+    var w = im.naturalWidth, h = im.naturalHeight;
+    var k = Math.min(1, 2, MAX_SIDE / Math.max(w, h)) || 1;
+    var c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    B.pages.push({
+      png: c.toDataURL('image/png'), thumb: makeThumb(c),
+      w: c.width, h: c.height, name: file.name,
+      skipped: false, resultPng: null, cands: null
+    });
+    c.width = c.height = 0;
+  }
+
+  async function loadFiles(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    if (B.busy) { toast('正在处理，请稍候'); return; }
+    resetBatch(true);
+    $('batchWork').style.display = 'block';
+    $('batchExport').style.display = 'none';
+    B.busy = true; lockUI(true);
+    try {
+      for (var i = 0; i < list.length; i++) {
+        var f = list[i];
+        if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+          var buf = await f.arrayBuffer();
+          await pdfToPages(new Uint8Array(buf), f.name.replace(/\.pdf$/i, ''));
+        } else if (f.type.indexOf('image/') === 0) {
+          await imageFileToPage(f);
+        }
+      }
+      if (!B.pages.length) { toast('没有可处理的页面'); return; }
+      if (B.pages.length > 40) toast('页数较多（' + B.pages.length + ' 页），将分块处理，耗时会长一些');
+      $('batchMeta').textContent = '共 ' + B.pages.length + ' 页 · 框选会自动同步到全部页面';
+      renderStrip();
+      B.cur = 0;
+      afterLoadUI();
+      await showPage(0);
+      // 自动给一个候选框建议（第 1 页）
+      B.cands = detectCandidatesFromCanvas(baseImage);
+      renderCands();
+      setFlow(2);
+      toast('已拆页 ' + B.pages.length + ' 张，在第 1 页拖一个框即可全页同步');
+    } catch (e) {
+      console.error(e);
+      toast('读取失败：' + (e && e.message ? e.message : e));
+    } finally {
+      B.busy = false; lockUI(false); updateRunBtn();
+    }
+  }
+
+  /* ---------------- 页面切换与框同步 ---------------- */
+  // 载入后收起大上传区，把纵向空间留给画布与缩略图
+  function afterLoadUI() {
+    $('batchDrop').style.display = 'none';
+    $('batchWork').style.display = 'block';
+  }
+
+  // 当前画布尺寸（= 原图 × S.scale）
+  function stageDims() {
+    var p = B.pages[B.cur];
+    return { w: p.w, h: p.h, s: S.scale };
+  }
+
+  async function showPage(i) {
+    if (!B.pages[i]) return;
+    B.cur = i;
+    var p = B.pages[i];
+    var im = await loadImg(p.png);
+    baseImage = im;
+    S.scale = Math.min(1, CONFIG.maxDisplayWidth / im.naturalWidth);
+    stage.width = Math.round(im.naturalWidth * S.scale);
+    stage.height = Math.round(im.naturalHeight * S.scale);
+    S.rects = canonicalToStage();
+    lineState.shapes = [];
+    lineState.sel = null; lineState.act = null; lineState.active = false; lineState.pts = [];
+    $('editor').classList.add('active');
+    var bw = $('batchWork'); if (bw) bw.style.display = 'block';
+    $('fileInfo').textContent = p.name + ' · ' + p.w + '×' + p.h;
+    draw();
+    renderStrip();
+    updateRunBtn();
+  }
+
+  function canonicalToStage() {
+    var p = B.pages[B.cur]; if (!p) return [];
+    var s = S.scale || 1;
+    return B.canonical.map(function (r) {
+      return {
+        x: r.x * p.w * s, y: r.y * p.h * s,
+        w: r.w * p.w * s, h: r.h * p.h * s
+      };
+    });
+  }
+
+  // 画布框 -> 归一化，作为全页唯一的权威数据
+  function syncFromStage() {
+    if (!B.active) return;
+    var p = B.pages[B.cur]; if (!p) return;
+    var s = S.scale || 1;
+    B.canonical = S.rects.map(function (r) {
+      return {
+        x: clamp(r.x / (p.w * s), 0, 1), y: clamp(r.y / (p.h * s), 0, 1),
+        w: clamp(r.w / (p.w * s), 0, 1), h: clamp(r.h / (p.h * s), 0, 1)
+      };
+    });
+    // 框变了，之前的结果作废
+    if (B.pages.some(function (q) { return q.resultPng; })) {
+      B.pages.forEach(function (q) { q.resultPng = null; });
+      $('batchExport').style.display = 'none';
+      toast('框已更新，请重新开始批量修复');
+    }
+    updateRunBtn();
+  }
+
+  function rectsForPage(p) {
+    return B.canonical.map(function (r) {
+      return {
+        x: Math.round(r.x * p.w), y: Math.round(r.y * p.h),
+        w: Math.round(r.w * p.w), h: Math.round(r.h * p.h)
+      };
+    }).filter(function (r) { return r.w > 2 && r.h > 2; });
+  }
+
+  /* ---------------- 修复（复用现有算法） ---------------- */
+  function repairPageCanvas(canvas, rectsPx) {
+    var c = document.createElement('canvas');
+    c.width = canvas.width; c.height = canvas.height;
+    var cx = c.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(canvas, 0, 0);
+    var imgData = cx.getImageData(0, 0, c.width, c.height);
+    var data = imgData.data, W = c.width, H = c.height;
+    var touched = [];
+    rectsPx.forEach(function (r) {
+      var x = Math.max(0, r.x), y = Math.max(0, r.y);
+      var w = Math.min(r.w, W - x), h = Math.min(r.h, H - y);
+      if (w <= 0 || h <= 0) return;
+      if (S.mode === 'average') { fillAverage(data, W, H, x, y, w, h); touched.push({ x: x, y: y, w: w, h: h }); }
+      else if (S.mode === 'texture') { fillTexture(cx, data, W, H, x, y, w, h); touched.push({ x: x, y: y, w: w, h: h }); }
+      else { var info = smartFill(data, W, H, x, y, w, h, CONFIG.autoIterations[S.iter]); touched.push(info.region || { x: x, y: y, w: w, h: h }); }
+    });
+    if (S.sharpen) {
+      var out = sharpen(imgData, W, H, CONFIG.sharpenAmount, touched);
+      cx.putImageData(out, 0, 0);
+    } else {
+      cx.putImageData(imgData, 0, 0);
+    }
+    return c;
+  }
+
+  function fmtMime() { return $('fmtSel') && $('fmtSel').value === 'jpeg' ? 'image/jpeg' : 'image/png'; }
+  function fmtQuality() { return 0.92; }
+
+  async function runBatch() {
+    if (B.busy) return;
+    if (!$('authCheck').checked) { toast('请先勾选“我确认有权处理这些内容”'); return; }
+    if (!B.canonical.length) { toast('请先在页面上拖一个框，再开始'); return; }
+    if (!B.pages.length) return;
+    B.busy = true; lockUI(true); setFlow(3);
+    $('batchExport').style.display = 'none';
+    var t0 = performance.now();
+    var queue = [];
+    B.pages.forEach(function (p, i) { if (!p.skipped) queue.push(i); });
+    var done = 0, failed = [];
+    try {
+      for (var c = 0; c < queue.length; c += CHUNK) {
+        var slice = queue.slice(c, c + CHUNK);
+        for (var k = 0; k < slice.length; k++) {
+          var i = slice[k];
+          var p = B.pages[i];
+          setProgress(done, queue.length, '正在处理第 ' + (i + 1) + '/' + B.pages.length + ' 页');
+          try {
+            var cv = await decodeToCanvas(p.png);
+            var out = repairPageCanvas(cv, rectsForPage(p));
+            p.resultPng = out.toDataURL(fmtMime(), fmtQuality());
+            cv.width = cv.height = 0; out.width = out.height = 0;
+          } catch (e) {
+            console.error('第 ' + (i + 1) + ' 页处理失败', e);
+            failed.push(i + 1);
+            p.resultPng = null;
+          }
+          done++;
+          setProgress(done, queue.length, '正在处理第 ' + (i + 1) + '/' + B.pages.length + ' 页');
+          await tick();
+        }
+        await tick();   // 每块结束让出主线程，顺便释放上一块的位图
+      }
+      B.ms = Math.round(performance.now() - t0);
+      var okCount = B.pages.filter(function (q) { return q.resultPng; }).length;
+      setProgress(1, 1, '完成：' + okCount + ' 页已修复 · 用时 ' + B.ms + ' 毫秒' + (failed.length ? ' · 失败 ' + failed.join(',') : ''));
+      $('batchExport').style.display = 'flex';
+      setFlow(4);
+      toast('批量修复完成 · ' + okCount + ' 页 · ' + B.ms + 'ms');
+    } catch (e) {
+      console.error(e); toast('批量处理出错：' + e.message);
+    } finally {
+      B.busy = false; lockUI(false); updateRunBtn();
+    }
+  }
+
+  /* ---------------- 候选框（启发式，本地无模型） ---------------- */
+  function detectCandidatesFromCanvas(canvas) {
+    try {
+      var maxW = 460, s = Math.min(1, maxW / canvas.width);
+      var w = Math.max(8, Math.round(canvas.width * s)), h = Math.max(8, Math.round(canvas.height * s));
+      var c = document.createElement('canvas'); c.width = w; c.height = h;
+      var x = c.getContext('2d', { willReadFrequently: true });
+      x.drawImage(canvas, 0, 0, w, h);
+      var d = x.getImageData(0, 0, w, h).data;
+      var lum = new Uint8Array(w * h);
+      for (var i = 0; i < w * h; i++) {
+        lum[i] = (d[i * 4] * 299 + d[i * 4 + 1] * 587 + d[i * 4 + 2] * 114) / 1000;
+      }
+      // 积分图求局部均值，得到“比周围更亮”的残差
+      var sum = new Float64Array((w + 1) * (h + 1));
+      for (var y = 0; y < h; y++) {
+        var rowAcc = 0;
+        for (var xx = 0; xx < w; xx++) {
+          rowAcc += lum[y * w + xx];
+          sum[(y + 1) * (w + 1) + (xx + 1)] = sum[y * (w + 1) + (xx + 1)] + rowAcc;
+        }
+      }
+      var R = 7;
+      function mean(cx0, cy0) {
+        var x1 = Math.max(0, cx0 - R), y1 = Math.max(0, cy0 - R);
+        var x2 = Math.min(w - 1, cx0 + R), y2 = Math.min(h - 1, cy0 + R);
+        var a = sum[y1 * (w + 1) + x1], b = sum[y1 * (w + 1) + (x2 + 1)];
+        var cc = sum[(y2 + 1) * (w + 1) + x1], dd = sum[(y2 + 1) * (w + 1) + (x2 + 1)];
+        return (dd - b - cc + a) / ((x2 - x1 + 1) * (y2 - y1 + 1));
+      }
+      var zones = [
+        { n: '右下角', x0: 0.48, y0: 0.78, x1: 1, y1: 1, prio: 0 },
+        { n: '底部', x0: 0, y0: 0.82, x1: 1, y1: 1, prio: 1 },
+        { n: '顶部', x0: 0, y0: 0, x1: 1, y1: 0.16, prio: 2 }
+      ];
+      var out = [];
+      zones.forEach(function (z) {
+        var x0 = Math.floor(z.x0 * w), y0 = Math.floor(z.y0 * h);
+        var x1 = Math.ceil(z.x1 * w) - 1, y1 = Math.ceil(z.y1 * h) - 1;
+        var bx1 = 1e9, by1 = 1e9, bx2 = -1, by2 = -1, cnt = 0, tot = 0;
+        for (var yy = y0; yy <= y1; yy++) {
+          for (var xx2 = x0; xx2 <= x1; xx2++) {
+            tot++;
+            var v = lum[yy * w + xx2] - mean(xx2, yy);
+            if (v > 18 && lum[yy * w + xx2] > 120) {
+              cnt++;
+              if (xx2 < bx1) bx1 = xx2; if (xx2 > bx2) bx2 = xx2;
+              if (yy < by1) by1 = yy; if (yy > by2) by2 = yy;
+            }
+          }
+        }
+        var den = cnt / (tot || 1);
+        if (cnt < 40 || den < 0.004 || den > 0.34) return;
+        var bw = (bx2 - bx1 + 1) / w, bh = (by2 - by1 + 1) / h;
+        if (bw < 0.12 || bh < 0.012 || bw > 0.96 || bh > 0.5) return;
+        var padx = Math.max(0.008, bw * 0.05), pady = Math.max(0.006, bh * 0.35);
+        out.push({
+          name: z.n, prio: z.prio, den: den,
+          x: clamp(bx1 / w - padx, 0, 1), y: clamp(by1 / h - pady, 0, 1),
+          w: clamp(bw + padx * 2, 0, 1), h: clamp(bh + pady * 2, 0, 1)
+        });
+      });
+      out.sort(function (a, b) { return b.den - a.den; });
+      // 去掉与已选区域高度重叠的
+      var picked = [];
+      out.forEach(function (r) {
+        var dup = picked.some(function (q) {
+          var ix = Math.max(0, Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x));
+          var iy = Math.max(0, Math.min(r.y + r.h, q.y + q.h) - Math.max(r.y, q.y));
+          return ix * iy > 0.6 * Math.min(r.w * r.h, q.w * q.h);
+        });
+        if (!dup) picked.push(r);
+      });
+      return picked.slice(0, 3);
+    } catch (e) { console.warn('候选框检测失败', e); return []; }
+  }
+
+  function renderCands() {
+    var row = $('candRow');
+    if (!row) return;
+    if (!B.cands.length) { row.style.display = 'none'; row.innerHTML = ''; return; }
+    row.style.display = 'flex';
+    row.innerHTML = '<span class="cand-label">检测到可能的区域：</span>' +
+      B.cands.map(function (c, i) {
+        return '<button class="cand-chip" data-i="' + i + '">' + c.name + ' · 采用</button>';
+      }).join('') +
+      '<button class="cand-chip ghost" data-act="all">全部采用</button>' +
+      '<button class="cand-chip ghost" data-act="none">忽略</button>';
+  }
+
+  function applyCand(i) {
+    var c = B.cands[i]; if (!c) return;
+    B.canonical = B.canonical.concat([{ x: c.x, y: c.y, w: c.w, h: c.h }]);
+    S.rects = canonicalToStage();
+    draw(); updateRunBtn();
+    toast('已采用「' + c.name + '」候选框');
+  }
+
+  /* ---------------- 缩略图条 ---------------- */
+  function renderStrip() {
+    var strip = $('pageStrip');
+    if (!strip) return;
+    strip.innerHTML = B.pages.map(function (p, i) {
+      var cls = 'pg' + (i === B.cur ? ' on' : '') + (p.skipped ? ' skip' : '');
+      return '<div class="' + cls + '" data-i="' + i + '">' +
+        '<img src="' + p.thumb + '" alt="第' + (i + 1) + '页">' +
+        '<span class="pg-no">' + (i + 1) + '</span>' +
+        '<button class="pg-skip" data-skip="' + i + '" title="跳过本页">' + (p.skipped ? '已跳过' : '跳过') + '</button>' +
+        '</div>';
+    }).join('');
+  }
+
+  /* ---------------- 导出 ---------------- */
+  async function exportZip(silent) {
+    if (!window.JSZip) throw new Error('JSZip 未加载');
+    var list = B.pages.filter(function (p) { return p.resultPng || p.skipped; });
+    if (!list.length) throw new Error('还没有可导出的页面');
+    var zip = new JSZip();
+    var ext = fmtMime() === 'image/jpeg' ? 'jpg' : 'png';
+    B.pages.forEach(function (p, i) {
+      var src = p.resultPng || p.png;   // 跳过页导出原图
+      if (!src) return;
+      zip.file(pad2(i + 1) + '.' + ext, dataURLToU8(src));
+    });
+    var blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+    if (silent) return blob;
+    saveBlob(blob, '净像_批量修复_' + stamp() + '.zip');
+    return blob;
+  }
+
+  async function exportPdf(silent) {
+    if (!window.PDFLib) throw new Error('pdf-lib 未加载');
+    var dpi = +($('dpiSel') && $('dpiSel').value) || DPI_DEFAULT;
+    var doc = await PDFLib.PDFDocument.create();
+    for (var i = 0; i < B.pages.length; i++) {
+      var p = B.pages[i];
+      var src = p.resultPng || p.png;
+      if (!src) continue;
+      var u8 = dataURLToU8(src);
+      var img = (src.indexOf('data:image/jpeg') === 0) ? await doc.embedJpg(u8) : await doc.embedPng(u8);
+      var pw = p.w / dpi * 72, ph = p.h / dpi * 72;
+      var page = doc.addPage([pw, ph]);
+      page.drawImage(img, { x: 0, y: 0, width: pw, height: ph });
+      await tick();
+    }
+    var bytes = await doc.save();
+    var blob = new Blob([bytes], { type: 'application/pdf' });
+    if (silent) return blob;
+    saveBlob(blob, '净像_批量修复_' + stamp() + '.pdf');
+    return blob;
+  }
+
+  function stamp() {
+    var d = new Date();
+    return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes());
+  }
+  function saveBlob(blob, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+
+  /* ---------------- 模板 ---------------- */
+  function loadTpl() {
+    try { B.tpl = JSON.parse(localStorage.getItem(TPL_KEY) || '[]'); } catch (e) { B.tpl = []; }
+    renderTpl();
+  }
+  function renderTpl() {
+    var sel = $('tplSel'); if (!sel) return;
+    sel.innerHTML = '<option value="">选择已存模板…</option>' + B.tpl.map(function (t, i) {
+      return '<option value="' + i + '">' + t.name + '（' + t.rects.length + ' 框）</option>';
+    }).join('');
+  }
+  function saveTpl() {
+    if (!B.canonical.length) { toast('当前没有框，无法存模板'); return; }
+    var name = prompt('给这套框起个名字（例如：结课报告右下角）');
+    if (!name) return;
+    B.tpl.push({ name: name.slice(0, 20), rects: B.canonical.map(function (r) { return { x: r.x, y: r.y, w: r.w, h: r.h }; }) });
+    if (B.tpl.length > 10) B.tpl = B.tpl.slice(-10);
+    localStorage.setItem(TPL_KEY, JSON.stringify(B.tpl));
+    renderTpl();
+    toast('已存为模板，下次可一键套用');
+  }
+  function applyTpl() {
+    var i = +$('tplSel').value;
+    if (isNaN(i) || !B.tpl[i]) { toast('先选一个模板'); return; }
+    B.canonical = B.tpl[i].rects.map(function (r) { return { x: r.x, y: r.y, w: r.w, h: r.h }; });
+    S.rects = canonicalToStage(); draw(); updateRunBtn();
+    toast('已套用模板「' + B.tpl[i].name + '」');
+  }
+
+  /* ---------------- 模式切换 ---------------- */
+  function lockUI(lock) {
+    ['btnBatchRun', 'btnZip', 'btnPdf', 'batchInput', 'tplSel', 'btnTplSave', 'btnTplApply'].forEach(function (id) {
+      var el = $(id); if (el) el.disabled = !!lock;
+    });
+  }
+  function updateRunBtn() {
+    var btn = $('btnBatchRun'); if (!btn) return;
+    var ready = !B.busy && B.pages.length > 0 && B.canonical.length > 0 && $('authCheck').checked;
+    btn.disabled = !ready;
+  }
+
+  function resetBatch(silent) {
+    B.pages = []; B.cur = 0; B.canonical = []; B.cands = []; B.ms = 0;
+    baseImage = null; S.rects = [];
+    stage.width = stage.height = 0;
+    $('editor').classList.remove('active');
+    $('batchDrop').style.display = '';
+    $('pageStrip').innerHTML = '';
+    $('candRow').style.display = 'none';
+    $('batchWork').style.display = 'none';
+    $('batchExport').style.display = 'none';
+    $('batchMeta').textContent = '尚未选择文件';
+    $('batchInput').value = '';
+    setProgress(0, 1, '等待开始');
+    if (!silent) toast('已清空批量任务');
+  }
+
+  function toBatch() {
+    if (B.active) return;
+    // 保存单图状态，切回时可恢复
+    B.snap = baseImage ? {
+      img: baseImage, rects: S.rects.slice(), shapes: lineState.shapes.slice(),
+      name: $('fileInfo').textContent
+    } : null;
+    B.active = true;
+    document.body.classList.add('mode-batch');
+    $('modeTabSingle').classList.remove('active');
+    $('modeTabBatch').classList.add('active');
+    baseImage = null; S.rects = [];
+    lineState.shapes = []; lineState.sel = null; lineState.act = null; lineState.active = false;
+    $('editor').classList.remove('active');
+    $('compare').classList.remove('active');
+    setFlow(1);
+    setProgress(0, 1, '等待开始');
+    if (B.pages.length) { afterLoadUI(); showPage(B.cur || 0); }
+    else { $('batchDrop').style.display = ''; $('batchWork').style.display = 'none'; }
+    $('batchPanel').style.display = 'block';
+    updateRunBtn();
+  }
+
+  function toSingle() {
+    if (!B.active) return;
+    B.active = false;
+    document.body.classList.remove('mode-batch');
+    $('modeTabBatch').classList.remove('active');
+    $('modeTabSingle').classList.add('active');
+    baseImage = null; S.rects = [];
+    lineState.shapes = []; lineState.sel = null; lineState.act = null;
+    stage.width = stage.height = 0;
+    $('editor').classList.remove('active');
+    $('batchPanel').style.display = 'none';
+    // 恢复单图
+    if (B.snap && B.snap.img) {
+      baseImage = B.snap.img;
+      S.scale = Math.min(1, CONFIG.maxDisplayWidth / baseImage.width);
+      stage.width = Math.round(baseImage.width * S.scale);
+      stage.height = Math.round(baseImage.height * S.scale);
+      S.rects = B.snap.rects; lineState.shapes = B.snap.shapes;
+      $('fileInfo').textContent = B.snap.name;
+      $('editor').classList.add('active');
+      dz.style.display = 'none';
+      draw(); checkReady(); setFlow(2);
+    } else {
+      dz.style.display = 'flex';
+      $('fileInfo').textContent = '尚未选择图片';
+      setFlow(1);
+    }
+    $('batchPanel').style.display = 'none';
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+  function bind() {
+    var tabS = $('modeTabSingle'), tabB = $('modeTabBatch');
+    if (!tabS || !tabB) return;
+
+    tabS.addEventListener('click', function () {
+      if (B.busy) { toast('正在处理，请稍候'); return; }
+      $('batchPanel').style.display = 'none';
+      toSingle();
+    });
+    tabB.addEventListener('click', function () {
+      if (B.busy) { toast('正在处理，请稍候'); return; }
+      toBatch();
+      $('batchPanel').style.display = 'block';
+      $('batchMeta').textContent = B.pages.length ? ('共 ' + B.pages.length + ' 页') : '尚未选择文件';
+    });
+
+    var drop = $('batchDrop'), input = $('batchInput');
+    drop.addEventListener('click', function () { input.click(); });
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('drag'); });
+    drop.addEventListener('dragleave', function () { drop.classList.remove('drag'); });
+    drop.addEventListener('drop', function (e) {
+      e.preventDefault(); drop.classList.remove('drag');
+      loadFiles(e.dataTransfer.files);
+    });
+    input.addEventListener('change', function (e) { loadFiles(e.target.files); });
+
+    $('pageStrip').addEventListener('click', function (e) {
+      var skip = e.target.closest('[data-skip]');
+      if (skip) {
+        e.stopPropagation();
+        var i = +skip.getAttribute('data-skip');
+        B.pages[i].skipped = !B.pages[i].skipped;
+        B.pages[i].resultPng = null;
+        $('batchExport').style.display = 'none';
+        renderStrip(); updateRunBtn();
+        return;
+      }
+      var cell = e.target.closest('.pg');
+      if (cell) showPage(+cell.getAttribute('data-i'));
+    });
+
+    $('candRow').addEventListener('click', function (e) {
+      var chip = e.target.closest('.cand-chip'); if (!chip) return;
+      var act = chip.getAttribute('data-act');
+      if (act === 'all') { B.cands.slice().forEach(function (_, i) { applyCand(i); }); B.cands = []; renderCands(); return; }
+      if (act === 'none') { B.cands = []; renderCands(); return; }
+      applyCand(+chip.getAttribute('data-i'));
+    });
+
+    $('btnBatchRun').addEventListener('click', runBatch);
+    $('btnZip').addEventListener('click', function () { exportZip(false).catch(function (e) { toast('导出 ZIP 失败：' + e.message); }); });
+    $('btnPdf').addEventListener('click', function () { exportPdf(false).catch(function (e) { toast('导出 PDF 失败：' + e.message); }); });
+    $('btnBatchClear').addEventListener('click', function () { if (!B.busy) resetBatch(); });
+    $('btnTplSave').addEventListener('click', saveTpl);
+    $('btnTplApply').addEventListener('click', applyTpl);
+    $('authCheck').addEventListener('change', updateRunBtn);
+
+    // 框选结束后同步（现有 up() 已经写完 S.rects，这里只做归一化）
+    window.addEventListener('mouseup', function () { if (B.active && !B.busy) syncFromStage(); });
+    window.addEventListener('touchend', function () { if (B.active && !B.busy) syncFromStage(); });
+    $('toolUndo').addEventListener('click', function () { if (B.active) syncFromStage(); });
+    $('toolClear').addEventListener('click', function () { if (B.active) syncFromStage(); });
+
+    // 批量模式不支持线条轮廓，给出明确提示而不是静默失效
+    $('toolLine').addEventListener('click', function () {
+      if (B.active) { toast('批量模式使用矩形框；线条轮廓请切回单张图片模式'); }
+    });
+
+    // 顶部“下一页 / 处理下一张”在批量模式下改为清空当前批次
+    var origReset = window.resetAll;
+    window.resetAll = function () {
+      if (B.active) { resetBatch(); return; }
+      return origReset.apply(this, arguments);
+    };
+
+    // 在画布上叠加候选框虚线（不改动原有绘制，只在其后追加）
+    var origDraw = window.draw;
+    window.draw = function () {
+      origDraw.apply(this, arguments);
+      if (!B.active || !B.cands.length) return;
+      var p = B.pages[B.cur]; if (!p) return;
+      var s = S.scale || 1;
+      ctx.save();
+      ctx.setLineDash([5, 4]); ctx.lineWidth = Math.max(1.5, 2 * pxK());
+      ctx.strokeStyle = 'rgba(91,110,225,.95)';
+      ctx.fillStyle = 'rgba(91,110,225,.10)';
+      B.cands.forEach(function (c) {
+        var x = c.x * p.w * s, y = c.y * p.h * s, w = c.w * p.w * s, h = c.h * p.h * s;
+        ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
+      });
+      ctx.restore();
+    };
+
+    loadTpl();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bind);
+  } else { bind(); }
+
+  /* ---------------- 自动化测试入口（不影响正常使用） ---------------- */
+  window.__JXB = {
+    loadPdfBytes: async function (u8, name) {
+      resetBatch(true);
+      await pdfToPages(u8, name || 'test');
+      $('batchMeta').textContent = '共 ' + B.pages.length + ' 页';
+      renderStrip();
+      afterLoadUI();
+      await showPage(0);
+      return B.pages.length;
+    },
+    loadImageList: async function (files) {
+      await loadFiles(files);
+      return B.pages.length;
+    },
+    setCanonical: function (rects) {
+      B.canonical = rects.map(function (r) { return { x: r.x, y: r.y, w: r.w, h: r.h }; });
+      S.rects = canonicalToStage(); draw(); updateRunBtn();
+      return B.canonical.length;
+    },
+    setSkip: function (i, v) { B.pages[i].skipped = !!v; renderStrip(); },
+    candidates: function () { return detectCandidatesFromCanvas(baseImage); },
+    run: async function () { await runBatch(); return { pages: B.pages.length, ms: B.ms, ok: B.pages.filter(function (p) { return p.resultPng; }).length }; },
+    zipBase64: async function () {
+      var blob = await exportZip(true);
+      var buf = new Uint8Array(await blob.arrayBuffer());
+      var s = '', CH = 0x8000;
+      for (var i = 0; i < buf.length; i += CH) s += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
+      return btoa(s);
+    },
+    pdfBase64: async function () {
+      var blob = await exportPdf(true);
+      var buf = new Uint8Array(await blob.arrayBuffer());
+      var s = '', CH = 0x8000;
+      for (var i = 0; i < buf.length; i += CH) s += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
+      return btoa(s);
+    },
+    // 单图模式等价性：把某一页当作单图跑 repair()，用于逐像素对比
+    singleRepairPage: async function (pageIndex, rectPx) {
+      var p = B.pages[pageIndex];
+      var im = await loadImg(p.png);
+      baseImage = im; S.scale = 1;
+      stage.width = p.w; stage.height = p.h;
+      S.rects = [rectPx];
+      var url = repair();
+      return url;
+    },
+    state: B
+  };
+})();

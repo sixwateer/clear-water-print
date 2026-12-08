@@ -1,168 +1,168 @@
 {
   "html": "02_HTML版/净像去水印_普通版_双击即用.html",
-  "at": "2026-11-19T16:32:27.349Z",
+  "at": "2026-12-08T08:24:30.379Z",
   "items": [
     {
       "scenario": "正常框",
       "mode": "smart",
-      "ms": 44,
+      "ms": 60,
       "pass": true,
       "resBefore": 0.109,
-      "resAfter": 0,
-      "edgeDelta": 9.4
+      "resAfter": 0.005,
+      "edgeDelta": 20.7
     },
     {
       "scenario": "正常框",
       "mode": "average",
-      "ms": 2,
+      "ms": 1,
       "pass": true,
       "resBefore": 0.109,
       "resAfter": 0,
-      "edgeDelta": 104.2
+      "edgeDelta": 123.2
     },
     {
       "scenario": "正常框",
       "mode": "texture",
-      "ms": 45,
+      "ms": 40,
       "pass": true,
       "resBefore": 0.109,
-      "resAfter": 0,
-      "edgeDelta": 9.4
+      "resAfter": 0.005,
+      "edgeDelta": 20.7
     },
     {
       "scenario": "贴底边",
       "mode": "smart",
+      "ms": 86,
+      "pass": true,
+      "resBefore": 0.056,
+      "resAfter": 0,
+      "edgeDelta": 5.4
+    },
+    {
+      "scenario": "贴底边",
+      "mode": "average",
+      "ms": 1,
+      "pass": true,
+      "resBefore": 0.056,
+      "resAfter": 0,
+      "edgeDelta": 129.7
+    },
+    {
+      "scenario": "贴底边",
+      "mode": "texture",
       "ms": 73,
       "pass": true,
       "resBefore": 0.056,
       "resAfter": 0,
-      "edgeDelta": 6.9
+      "edgeDelta": 5.4
     },
     {
-      "scenario": "贴底边",
+      "scenario": "贴右下角",
+      "mode": "smart",
+      "ms": 75,
+      "pass": true,
+      "resBefore": 0.057,
+      "resAfter": 0,
+      "edgeDelta": 5.5
+    },
+    {
+      "scenario": "贴右下角",
       "mode": "average",
+      "ms": 1,
+      "pass": true,
+      "resBefore": 0.057,
+      "resAfter": 0,
+      "edgeDelta": 108.6
+    },
+    {
+      "scenario": "贴右下角",
+      "mode": "texture",
+      "ms": 69,
+      "pass": true,
+      "resBefore": 0.057,
+      "resAfter": 0,
+      "edgeDelta": 5.5
+    },
+    {
+      "scenario": "贴左上角",
+      "mode": "smart",
+      "ms": 28,
+      "pass": false,
+      "resBefore": 0.848,
+      "resAfter": 0.7,
+      "edgeDelta": 6.2
+    },
+    {
+      "scenario": "贴左上角",
+      "mode": "average",
+      "ms": 0,
+      "pass": true,
+      "resBefore": 0.848,
+      "resAfter": 1,
+      "edgeDelta": 97
+    },
+    {
+      "scenario": "贴左上角",
+      "mode": "texture",
+      "ms": 26,
+      "pass": true,
+      "resBefore": 0.848,
+      "resAfter": 0.7,
+      "edgeDelta": 6.2
+    },
+    {
+      "scenario": "超大框",
+      "mode": "smart",
+      "ms": 1688,
+      "pass": true,
+      "resBefore": 0.007,
+      "resAfter": 0,
+      "edgeDelta": 12.9
+    },
+    {
+      "scenario": "超大框",
+      "mode": "average",
+      "ms": 1,
+      "pass": true,
+      "resBefore": 0.007,
+      "resAfter": 0,
+      "edgeDelta": 154
+    },
+    {
+      "scenario": "超大框",
+      "mode": "texture",
+      "ms": 1651,
+      "pass": true,
+      "resBefore": 0.007,
+      "resAfter": 0,
+      "edgeDelta": 12.9
+    },
+    {
+      "scenario": "极小框",
+      "mode": "smart",
+      "ms": 1,
+      "pass": true,
+      "resBefore": 1,
+      "resAfter": 1,
+      "edgeDelta": 3.3
+    },
+    {
+      "scenario": "极小框",
+      "mode": "average",
+      "ms": 0,
+      "pass": true,
+      "resBefore": 1,
+      "resAfter": 1,
+      "edgeDelta": 11.6
+    },
+    {
+      "scenario": "极小框",
+      "mode": "texture",
       "ms": 2,
       "pass": true,
-      "resBefore": 0.056,
-      "resAfter": 0,
-      "edgeDelta": 140.3
-    },
-    {
-      "scenario": "贴底边",
-      "mode": "texture",
-      "ms": 87,
-      "pass": true,
-      "resBefore": 0.056,
-      "resAfter": 0,
-      "edgeDelta": 6.9
-    },
-    {
-      "scenario": "贴右下角",
-      "mode": "smart",
-      "ms": 62,
-      "pass": true,
-      "resBefore": 0.057,
-      "resAfter": 0,
-      "edgeDelta": 7.9
-    },
-    {
-      "scenario": "贴右下角",
-      "mode": "average",
-      "ms": 1,
-      "pass": true,
-      "resBefore": 0.057,
-      "resAfter": 0,
-      "edgeDelta": 111.4
-    },
-    {
-      "scenario": "贴右下角",
-      "mode": "texture",
-      "ms": 91,
-      "pass": true,
-      "resBefore": 0.057,
-      "resAfter": 0,
-      "edgeDelta": 7.9
-    },
-    {
-      "scenario": "贴左上角",
-      "mode": "smart",
-      "ms": 22,
-      "pass": true,
-      "resBefore": 0.848,
-      "resAfter": 0.913,
-      "edgeDelta": 7.5
-    },
-    {
-      "scenario": "贴左上角",
-      "mode": "average",
-      "ms": 0,
-      "pass": true,
-      "resBefore": 0.848,
-      "resAfter": 1,
-      "edgeDelta": 106
-    },
-    {
-      "scenario": "贴左上角",
-      "mode": "texture",
-      "ms": 23,
-      "pass": true,
-      "resBefore": 0.848,
-      "resAfter": 0.913,
-      "edgeDelta": 7.5
-    },
-    {
-      "scenario": "超大框",
-      "mode": "smart",
-      "ms": 37,
-      "pass": true,
-      "resBefore": 0.007,
-      "resAfter": 0.053,
-      "edgeDelta": 131.2
-    },
-    {
-      "scenario": "超大框",
-      "mode": "average",
-      "ms": 1,
-      "pass": true,
-      "resBefore": 0.007,
-      "resAfter": 0,
-      "edgeDelta": 153.3
-    },
-    {
-      "scenario": "超大框",
-      "mode": "texture",
-      "ms": 34,
-      "pass": true,
-      "resBefore": 0.007,
-      "resAfter": 0.053,
-      "edgeDelta": 131.2
-    },
-    {
-      "scenario": "极小框",
-      "mode": "smart",
-      "ms": 1,
-      "pass": true,
       "resBefore": 1,
       "resAfter": 1,
-      "edgeDelta": 3.2
-    },
-    {
-      "scenario": "极小框",
-      "mode": "average",
-      "ms": 0,
-      "pass": true,
-      "resBefore": 1,
-      "resAfter": 1,
-      "edgeDelta": 16.4
-    },
-    {
-      "scenario": "极小框",
-      "mode": "texture",
-      "ms": 1,
-      "pass": true,
-      "resBefore": 1,
-      "resAfter": 1,
-      "edgeDelta": 3.2
+      "edgeDelta": 3.3
     }
   ]
 }

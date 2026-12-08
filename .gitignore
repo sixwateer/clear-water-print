@@ -78,3 +78,10 @@ models/
 # ---------- 本项目：自测套件临时产物 ----------
 08_自测/html/_tmp/
 08_自测/html/e2e.html
+
+# ---------- 本项目：批量模式自测依赖 ----------
+# puppeteer-core 仅本机安装用于无头测试，不入库
+08_自测/_tools/node_modules/
+08_自测/_tools/package-lock.json
+# 测试用 PDF 由 fixtures/make_test_pdf.py 生成，不入库
+08_自测/fixtures/*.pdf

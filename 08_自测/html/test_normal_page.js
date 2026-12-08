@@ -3,7 +3,7 @@
    在随机输入下逐字节比对 lineRemove / smartFill / fillAverage 的输出。 */
 const fs=require('fs'),vm=require('vm'),crypto=require('crypto');
 const OLD='D:/去水印/08_自测/html/_tmp/normal_before_optimize.html';
-const NEW='C:/Users/16044/Documents/xwechat_files/wxid_61an2vkkekea22_f358/msg/file/2026-11/净像去水印_普通版_双击即用(2).html';
+const NEW=require('path').join(__dirname,'..','..','02_HTML版','净像去水印_普通版_双击即用.html');
 let pass=0,fail=0;
 function ok(name,cond,msg){if(cond){pass++;console.log('PASS  '+name)}else{fail++;console.log('FAIL  '+name+'  '+(msg||''))}}
 

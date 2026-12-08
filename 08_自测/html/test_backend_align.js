@@ -4,7 +4,7 @@ const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
 
-const AUTH_HTML = 'C:/Users/16044/Documents/xwechat_files/wxid_61an2vkkekea22_f358/msg/file/2026-11/净像去水印_普通版_双击即用(2).html';
+const AUTH_HTML = require('path').join(__dirname,'..','..','02_HTML版','净像去水印_普通版_双击即用.html');
 const BACK_HTML = 'D:/去水印/02_HTML版/原始原型_对接后端版.html';
 
 let pass = 0, fail = 0;
