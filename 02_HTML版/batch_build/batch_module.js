@@ -28,6 +28,7 @@
     cands: [],              // 当前页候选框（归一化）
     tpl: [],                // 模板列表
     snap: null,             // 切到批量前的单图状态快照
+    confirmed: false,       // 是否已确认预览（未确认不得导出）
     ms: 0
   };
 
@@ -226,16 +227,24 @@
     if (!B.active) return;
     var p = B.pages[B.cur]; if (!p) return;
     var s = S.scale || 1;
-    B.canonical = S.rects.map(function (r) {
+    var next = S.rects.map(function (r) {
       return {
         x: clamp(r.x / (p.w * s), 0, 1), y: clamp(r.y / (p.h * s), 0, 1),
         w: clamp(r.w / (p.w * s), 0, 1), h: clamp(r.h / (p.h * s), 0, 1)
       };
     });
+    // 框没变（例如只是点了面板上的按钮）就不要把已有结果作废
+    var same = next.length === B.canonical.length && next.every(function (r, i) {
+      var o = B.canonical[i];
+      return Math.abs(r.x - o.x) < 1e-6 && Math.abs(r.y - o.y) < 1e-6 &&
+             Math.abs(r.w - o.w) < 1e-6 && Math.abs(r.h - o.h) < 1e-6;
+    });
+    if (same) return;
+    B.canonical = next;
     // 框变了，之前的结果作废
     if (B.pages.some(function (q) { return q.resultPng; })) {
       B.pages.forEach(function (q) { q.resultPng = null; });
-      $('batchExport').style.display = 'none';
+      B.confirmed = false; syncExportGate();
       toast('框已更新，请重新开始批量修复');
     }
     updateRunBtn();
@@ -273,6 +282,10 @@
     } else {
       cx.putImageData(imgData, 0, 0);
     }
+    // 可选：在原框位置贴用户自己的图标（无图标时不做任何改动）
+    if (window.__JX_FLOW__ && window.__JX_FLOW__.stampIcon) {
+      window.__JX_FLOW__.stampIcon(cx, W, H, rectsPx);
+    }
     return c;
   }
 
@@ -285,7 +298,8 @@
     if (!B.canonical.length) { toast('请先在页面上拖一个框，再开始'); return; }
     if (!B.pages.length) return;
     B.busy = true; lockUI(true); setFlow(3);
-    $('batchExport').style.display = 'none';
+    B.confirmed = false; syncExportGate();
+    if (window.__JX_FLOW_SET) window.__JX_FLOW_SET('processing');
     var t0 = performance.now();
     var queue = [];
     B.pages.forEach(function (p, i) { if (!p.skipped) queue.push(i); });
@@ -316,9 +330,10 @@
       B.ms = Math.round(performance.now() - t0);
       var okCount = B.pages.filter(function (q) { return q.resultPng; }).length;
       setProgress(1, 1, '完成：' + okCount + ' 页已修复 · 用时 ' + B.ms + ' 毫秒' + (failed.length ? ' · 失败 ' + failed.join(',') : ''));
-      $('batchExport').style.display = 'flex';
+      B.confirmed = false; syncExportGate();
       setFlow(4);
-      toast('批量修复完成 · ' + okCount + ' 页 · ' + B.ms + 'ms');
+      if (window.__JX_FLOW_SET) window.__JX_FLOW_SET('preview');
+      toast('批量修复完成 · ' + okCount + ' 页 · ' + B.ms + 'ms，确认满意后再导出');
     } catch (e) {
       console.error(e); toast('批量处理出错：' + e.message);
     } finally {
@@ -440,6 +455,7 @@
 
   /* ---------------- 导出 ---------------- */
   async function exportZip(silent) {
+    if (!silent && !B.confirmed) throw new Error('请先预览并点「预览满意，启用导出」');
     if (!window.JSZip) throw new Error('JSZip 未加载');
     var list = B.pages.filter(function (p) { return p.resultPng || p.skipped; });
     if (!list.length) throw new Error('还没有可导出的页面');
@@ -457,6 +473,7 @@
   }
 
   async function exportPdf(silent) {
+    if (!silent && !B.confirmed) throw new Error('请先预览并点「预览满意，启用导出」');
     if (!window.PDFLib) throw new Error('pdf-lib 未加载');
     var dpi = +($('dpiSel') && $('dpiSel').value) || DPI_DEFAULT;
     var doc = await PDFLib.PDFDocument.create();
@@ -531,8 +548,16 @@
     btn.disabled = !ready;
   }
 
+  // 导出闸门：结果生成后先只给“确认”按钮，确认后才出现 ZIP / PDF
+  function syncExportGate() {
+    var hasResult = B.pages.some(function (p) { return !!p.resultPng; });
+    var exp = $('batchExport'), cf = $('batchConfirm');
+    if (exp) exp.style.display = (B.confirmed && hasResult) ? 'flex' : 'none';
+    if (cf) cf.style.display = (!B.confirmed && hasResult) ? 'flex' : 'none';
+  }
+
   function resetBatch(silent) {
-    B.pages = []; B.cur = 0; B.canonical = []; B.cands = []; B.ms = 0;
+    B.pages = []; B.cur = 0; B.canonical = []; B.cands = []; B.ms = 0; B.confirmed = false;
     baseImage = null; S.rects = [];
     stage.width = stage.height = 0;
     $('editor').classList.remove('active');
@@ -555,8 +580,7 @@
       name: $('fileInfo').textContent
     } : null;
     B.active = true;
-    document.body.classList.add('mode-batch');
-    $('modeTabSingle').classList.remove('active');
+    document.body.classList.add('mode-batch');    $('modeTabSingle').classList.remove('active');
     $('modeTabBatch').classList.add('active');
     baseImage = null; S.rects = [];
     lineState.shapes = []; lineState.sel = null; lineState.act = null; lineState.active = false;
@@ -634,7 +658,7 @@
         var i = +skip.getAttribute('data-skip');
         B.pages[i].skipped = !B.pages[i].skipped;
         B.pages[i].resultPng = null;
-        $('batchExport').style.display = 'none';
+        B.confirmed = false; syncExportGate();
         renderStrip(); updateRunBtn();
         return;
       }
@@ -651,6 +675,12 @@
     });
 
     $('btnBatchRun').addEventListener('click', runBatch);
+    $('btnBatchConfirm').addEventListener('click', function () {
+      B.confirmed = true;
+      syncExportGate();
+      if (window.__JX_FLOW_SET) window.__JX_FLOW_SET('done');
+      toast('已启用导出：选择下载 ZIP 或合成 PDF');
+    });
     $('btnZip').addEventListener('click', function () { exportZip(false).catch(function (e) { toast('导出 ZIP 失败：' + e.message); }); });
     $('btnPdf').addEventListener('click', function () { exportPdf(false).catch(function (e) { toast('导出 PDF 失败：' + e.message); }); });
     $('btnBatchClear').addEventListener('click', function () { if (!B.busy) resetBatch(); });
@@ -737,6 +767,19 @@
       var s = '', CH = 0x8000;
       for (var i = 0; i < buf.length; i += CH) s += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
       return btoa(s);
+    },
+    // 导出闸门验证：未经确认时非静默导出应抛错
+    tryExportZip: async function () {
+      try { await exportZip(false); return 'no-throw'; }
+      catch (e) { return e.message; }
+    },
+    gateInfo: function () {
+      return {
+        confirmed: B.confirmed,
+        hasResult: B.pages.some(function (p) { return !!p.resultPng; }),
+        exportDisplay: $('batchExport') ? $('batchExport').style.display : 'no-el',
+        confirmDisplay: $('batchConfirm') ? $('batchConfirm').style.display : 'no-el'
+      };
     },
     // 单图模式等价性：把某一页当作单图跑 repair()，用于逐像素对比
     singleRepairPage: async function (pageIndex, rectPx) {

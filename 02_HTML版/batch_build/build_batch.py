@@ -71,22 +71,57 @@ def build() -> Path:
     crlf = "\r\n" in raw
     html = raw.replace("\r\n", "\n")   # 统一用 LF 组装，最后再还原成基准的换行风格
     css = read(HERE / "batch_style.css")
+    css2 = read(HERE / "flow_style.css")
     ui = read(HERE / "batch_ui.html")
+    ui2 = read(HERE / "flow_ui.html")
+    panel2 = read(HERE / "flow_panel.html")
     module = read(HERE / "batch_module.js")
+    gate = read(HERE / "flow_gate.js")
 
     # 1) 样式
-    html = html.replace("</style>", "\n" + css + "\n</style>", 1)
+    html = html.replace("</style>", "\n" + css + "\n" + css2 + "\n</style>", 1)
 
     # 2) 模式切换 tab（放在上传区之上）
     tabs = ("        <div class=\"mode-tabs\" role=\"tablist\" aria-label=\"处理模式\">\n"
             "          <button class=\"mode-tab active\" id=\"modeTabSingle\" type=\"button\" role=\"tab\">单张图片</button>\n"
             "          <button class=\"mode-tab\" id=\"modeTabBatch\" type=\"button\" role=\"tab\">PDF / 多页批量"
             "<span class=\"tab-new\">新</span></button>\n"
-            "        </div>\n\n")
+            "        </div>\n\n" + ui2)
     html = inject_once(html, '        <div class="dropzone" id="dropzone">', tabs, "before")
 
     # 3) 批量面板（放在画布编辑器之上）
     html = inject_once(html, '        <div class="editor" id="editor">', ui + "\n", "before")
+
+    # 3.4) 补一句场景建议：纯色浅底上的角标/细字，快速填充比智能修复更干净（实测结论）
+    md_old = "average: '直接取边缘颜色平铺填充，速度最快，适合面积很小、背景单一的水印。',"
+    md_new = ("average: '直接取边缘颜色平铺填充，速度最快，适合面积很小、背景单一的水印；"
+              "纯色浅底上的角标、细字标识用它最干净。',")
+    if html.count(md_old) == 1:
+        html = html.replace(md_old, md_new, 1)
+
+    # 3.5) 下载闸门：按钮默认禁用，确认后才启用；补“确认”按钮与提示
+    dl_old = '<button class="btn-primary" style="width:auto;padding:12px 28px" onclick="downloadResult()">'
+    dl_new = ('<button class="btn-primary" id="btnDownload" style="width:auto;padding:12px 28px" '
+              'onclick="downloadResult()" disabled>')
+    if html.count(dl_old) != 1:
+        raise SystemExit("[失败] 下载按钮锚点不唯一")
+    html = html.replace(dl_old, dl_new, 1)
+
+    next_old = '<button class="tool" style="padding:12px 24px" onclick="resetAll()">处理下一张</button>'
+    next_new = ('<button class="btn-primary" id="btnConfirm" type="button" '
+                'style="width:auto;padding:12px 28px;display:none">确认满意，启用下载</button>\n'
+                '          ' + next_old + '\n'
+                '          <div class="dl-hint" id="dlHint"></div>')
+    if html.count(next_old) != 1:
+        raise SystemExit("[失败] 结果区锚点不唯一")
+    html = html.replace(next_old, next_new, 1)
+
+    # 3.6) 图标替换面板（放在“开始修复”按钮所在区块之前）
+    panel_anchor = ('      <div class="panel-section">\n'
+                    '        <button class="btn-primary" id="btnProcess" disabled>')
+    if html.count(panel_anchor) != 1:
+        raise SystemExit("[失败] 修复设置面板锚点不唯一")
+    html = html.replace(panel_anchor, panel2 + panel_anchor, 1)
 
     # 4) 第三方库：放在**主脚本之后、批量模块之前**
     #    这样文档里第一个 <script> 仍是修复算法本体，既有测试的抽取方式不受影响
@@ -108,13 +143,19 @@ def build() -> Path:
     mod_tag = ("<!-- ===== PDF / 多页批量模式（增强版 C） ===== -->\n<script>\n" + module + "\n</script>\n")
     html = inject_once(html, "</body>", mod_tag, "before")
 
+    # 7) 流程闸门（状态提示 + 下载锁 + 图标替换），必须在批量模块之后包装
+    gate_tag = ("<!-- ===== 交付流程状态机：预览确认后才可下载 ===== -->\n<script>\n" + gate + "\n</script>\n")
+    html = inject_once(html, "</body>", gate_tag, "before")
+
     if crlf:
         html = html.replace("\n", "\r\n")
     OUT.write_bytes(html.encode("utf-8"))
 
     # 校验：关键元素都存在且各出现一次
     for key in ['id="modeTabBatch"', 'id="batchInput"', 'id="pageStrip"', 'id="btnBatchRun"',
-                'id="btnZip"', 'id="btnPdf"', 'id="pdfWorkerSrc"', "window.__JXB"]:
+                'id="btnZip"', 'id="btnPdf"', 'id="pdfWorkerSrc"', "window.__JXB",
+                'id="stateBar"', 'id="btnDownload"', 'id="btnConfirm"', 'id="iconInput"',
+                "id=\"btnIconPick\""]:
         if html.count(key) != 1:
             raise SystemExit(f"[失败] 关键元素缺失或重复：{key}")
     for key in ['function smartFill', 'function repair(', 'function sharpen']:

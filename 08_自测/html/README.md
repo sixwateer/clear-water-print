@@ -19,6 +19,10 @@ node test_normal_page.js    # 普通版：优化前后行为等价 + 结构回�
 python ../fixtures/make_test_pdf.py   # 生成 10 页测试 PDF（纯标准库）
 node test_batch_e2e.js                # 拆页→同步框选→跳过→修复→ZIP/PDF 全流程
 node batch_visual.js                  # 生成界面截图与前后对比图（人工复核用）
+
+# —— 交付流程闸门（预览确认后才可下载，24 项）——
+node test_flow_gate.js                # 状态提示/确认前禁用/无自动下载/图标替换
+node real_pdf_demo.js                 # 真实 PDF 实测：去角标、加图标、生成脱敏素材
 ```
 
 批量模式依赖 `08_自测/_tools/node_modules/puppeteer-core`（只装客户端，不下载浏览器，

@@ -50,11 +50,16 @@ const CHROME = [
 
   const t1 = Date.now();
   await page.click('#btnBatchRun');
-  await page.waitForFunction("document.getElementById('batchExport').style.display==='flex'", { timeout: 180000 });
+  await page.waitForFunction("getComputedStyle(document.getElementById('batchConfirm')).display!=='none'", { timeout: 180000 });
   const tRun = Date.now() - t1;
 
+  // 处理完成但未确认：导出按钮应当不可见
   await page.evaluate(() => document.querySelector('.workspace').scrollIntoView({ block: 'start' }));
   await new Promise(r => setTimeout(r, 300));
+  await page.screenshot({ path: path.join(OUTDIR, '批量模式_预览待确认.png') });
+
+  await page.click('#btnBatchConfirm');
+  await new Promise(r => setTimeout(r, 400));
   await page.screenshot({ path: path.join(OUTDIR, '批量模式_完成.png') });
 
   // 导出第 2 页修复前后裁剪图

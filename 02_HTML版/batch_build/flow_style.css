@@ -1,0 +1,24 @@
+/* ============================================================
+   流程状态提示 + 下载闸门 + 图标替换（新增，独立类名）
+   ============================================================ */
+.state-bar{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:#F3F6F9;border:1px solid var(--line);margin-bottom:12px;font-size:12px;color:var(--ink-2);transition:background .2s,border-color .2s,color .2s}
+.state-dot{width:7px;height:7px;border-radius:50%;background:#B9C4D2;flex:0 0 7px;transition:background .2s}
+.state-text{font-weight:600}
+.state-step{margin-left:auto;color:var(--ink-3);font-size:11px;white-space:nowrap}
+.state-bar.s-ready{border-color:rgba(91,110,225,.25);background:rgba(91,110,225,.06)}
+.state-bar.s-ready .state-dot{background:var(--accent)}
+.state-bar.s-processing{border-color:rgba(224,160,32,.3);background:rgba(224,160,32,.08);color:#8A6A20}
+.state-bar.s-processing .state-dot{background:var(--warn);animation:stPulse 1s ease-in-out infinite}
+.state-bar.s-preview{border-color:rgba(224,160,32,.3);background:rgba(224,160,32,.08);color:#8A6A20}
+.state-bar.s-preview .state-dot{background:var(--warn)}
+.state-bar.s-done{border-color:rgba(22,163,74,.28);background:rgba(22,163,74,.07);color:#166534}
+.state-bar.s-done .state-dot{background:var(--ok)}
+@keyframes stPulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+.dl-hint{width:100%;text-align:center;font-size:11.5px;color:var(--ink-3);margin-top:4px;line-height:1.6}
+#btnDownload:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none;filter:grayscale(.25)}
+
+.icon-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.icon-preview{width:34px;height:34px;border:1px solid var(--line);border-radius:8px;object-fit:contain;background:#fff;display:none}
+
+@media(max-width:560px){.state-step{display:none}}

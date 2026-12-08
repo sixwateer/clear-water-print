@@ -229,6 +229,31 @@ body.mode-batch #btnProcess{display:none}
 .prog{margin-top:12px}
 
 
+/* ============================================================
+   流程状态提示 + 下载闸门 + 图标替换（新增，独立类名）
+   ============================================================ */
+.state-bar{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:#F3F6F9;border:1px solid var(--line);margin-bottom:12px;font-size:12px;color:var(--ink-2);transition:background .2s,border-color .2s,color .2s}
+.state-dot{width:7px;height:7px;border-radius:50%;background:#B9C4D2;flex:0 0 7px;transition:background .2s}
+.state-text{font-weight:600}
+.state-step{margin-left:auto;color:var(--ink-3);font-size:11px;white-space:nowrap}
+.state-bar.s-ready{border-color:rgba(91,110,225,.25);background:rgba(91,110,225,.06)}
+.state-bar.s-ready .state-dot{background:var(--accent)}
+.state-bar.s-processing{border-color:rgba(224,160,32,.3);background:rgba(224,160,32,.08);color:#8A6A20}
+.state-bar.s-processing .state-dot{background:var(--warn);animation:stPulse 1s ease-in-out infinite}
+.state-bar.s-preview{border-color:rgba(224,160,32,.3);background:rgba(224,160,32,.08);color:#8A6A20}
+.state-bar.s-preview .state-dot{background:var(--warn)}
+.state-bar.s-done{border-color:rgba(22,163,74,.28);background:rgba(22,163,74,.07);color:#166534}
+.state-bar.s-done .state-dot{background:var(--ok)}
+@keyframes stPulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+.dl-hint{width:100%;text-align:center;font-size:11.5px;color:var(--ink-3);margin-top:4px;line-height:1.6}
+#btnDownload:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none;filter:grayscale(.25)}
+
+.icon-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.icon-preview{width:34px;height:34px;border:1px solid var(--line);border-radius:8px;object-fit:contain;background:#fff;display:none}
+
+@media(max-width:560px){.state-step{display:none}}
+
 </style>
 </head>
 <body>
@@ -280,6 +305,11 @@ body.mode-batch #btnProcess{display:none}
           <button class="mode-tab" id="modeTabBatch" type="button" role="tab">PDF / 多页批量<span class="tab-new">新</span></button>
         </div>
 
+        <div class="state-bar s-idle" id="stateBar" role="status" aria-live="polite">
+          <span class="state-dot"></span>
+          <span class="state-text" id="stateText">等待上传图片</span>
+          <span class="state-step">① 上传 → ② 处理 → ③ 确认 → ④ 下载</span>
+        </div>
         <div class="dropzone" id="dropzone">
           <div class="upload-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>
           <h3>把图片拖到这里，或点击上传</h3>
@@ -329,6 +359,10 @@ body.mode-batch #btnProcess{display:none}
             </div>
             <div class="prog"><div class="prog-bar" id="progBar"></div></div>
             <div class="prog-text" id="progText">等待开始</div>
+            <div class="batch-export" id="batchConfirm">
+              <button class="btn-primary" id="btnBatchConfirm" type="button" style="width:auto;padding:11px 20px">预览满意，启用导出</button>
+              <span class="dl-hint" style="text-align:left;margin:0">结果已生成但未启用导出；先翻页看效果，确认后再点这里</span>
+            </div>
             <div class="batch-export" id="batchExport">
               <button class="btn-primary" id="btnZip" type="button" style="width:auto;padding:11px 20px">下载 ZIP（全部图片）</button>
               <button class="tool" id="btnPdf" type="button" style="padding:11px 20px">下载合成 PDF</button>
@@ -376,6 +410,17 @@ body.mode-batch #btnProcess{display:none}
           <p>去除水印不等于获得版权。请只处理自己创作或已明确授权的内容，不要用来去掉他人的署名或平台标识。</p>
         </div>
       </div>
+      <div class="panel-section" id="iconPanel">
+        <div class="panel-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>图标替换（可选）</div>
+        <div class="icon-row">
+          <button class="mini-btn" id="btnIconPick" type="button">选择图标图片</button>
+          <button class="mini-btn" id="btnIconDefault" type="button">用内置标记</button>
+          <button class="mini-btn" id="btnIconClear" type="button">清除</button>
+          <img class="icon-preview" id="iconPreview" alt="图标预览">
+        </div>
+        <div class="mode-desc" id="iconDesc">去掉水印后，可在原位置放上你自己的图标（如品牌角标、课程标记）。批量模式下会按同一相对位置贴到每一页。</div>
+        <input type="file" id="iconInput" accept="image/*" hidden>
+      </div>
       <div class="panel-section">
         <button class="btn-primary" id="btnProcess" disabled>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4"/></svg>
@@ -396,8 +441,10 @@ body.mode-batch #btnProcess{display:none}
           <div class="compare-handle" id="handle" style="left:50%"></div>
         </div>
         <div class="result-actions">
-          <button class="btn-primary" style="width:auto;padding:12px 28px" onclick="downloadResult()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>下载修复结果</button>
+          <button class="btn-primary" id="btnDownload" style="width:auto;padding:12px 28px" onclick="downloadResult()" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>下载修复结果</button>
+          <button class="btn-primary" id="btnConfirm" type="button" style="width:auto;padding:12px 28px;display:none">确认满意，启用下载</button>
           <button class="tool" style="padding:12px 24px" onclick="resetAll()">处理下一张</button>
+          <div class="dl-hint" id="dlHint"></div>
         </div>
       </div>
     </div>
@@ -434,7 +481,7 @@ const CONFIG = {
   strengthLabel: { 1: '快速', 2: '标准', 3: '精细' },
   modeDesc: {
     smart:   '像“补齐拼图”一样，根据水印四周的颜色向内推算，最适合纯色、渐变或柔和背景。',
-    average: '直接取边缘颜色平铺填充，速度最快，适合面积很小、背景单一的水印。',
+    average: '直接取边缘颜色平铺填充，速度最快，适合面积很小、背景单一的水印；纯色浅底上的角标、细字标识用它最干净。',
     texture: '从水印旁边复制相似纹理过来，适合草地、砖墙等有重复图案的背景。'
   },
   exampleWatermarkText: ['@我的小红书', '抖音号: demo001'], // 内置示例图上的水印文字（用于示例生成提示）
@@ -1434,6 +1481,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     cands: [],              // 当前页候选框（归一化）
     tpl: [],                // 模板列表
     snap: null,             // 切到批量前的单图状态快照
+    confirmed: false,       // 是否已确认预览（未确认不得导出）
     ms: 0
   };
 
@@ -1632,16 +1680,24 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     if (!B.active) return;
     var p = B.pages[B.cur]; if (!p) return;
     var s = S.scale || 1;
-    B.canonical = S.rects.map(function (r) {
+    var next = S.rects.map(function (r) {
       return {
         x: clamp(r.x / (p.w * s), 0, 1), y: clamp(r.y / (p.h * s), 0, 1),
         w: clamp(r.w / (p.w * s), 0, 1), h: clamp(r.h / (p.h * s), 0, 1)
       };
     });
+    // 框没变（例如只是点了面板上的按钮）就不要把已有结果作废
+    var same = next.length === B.canonical.length && next.every(function (r, i) {
+      var o = B.canonical[i];
+      return Math.abs(r.x - o.x) < 1e-6 && Math.abs(r.y - o.y) < 1e-6 &&
+             Math.abs(r.w - o.w) < 1e-6 && Math.abs(r.h - o.h) < 1e-6;
+    });
+    if (same) return;
+    B.canonical = next;
     // 框变了，之前的结果作废
     if (B.pages.some(function (q) { return q.resultPng; })) {
       B.pages.forEach(function (q) { q.resultPng = null; });
-      $('batchExport').style.display = 'none';
+      B.confirmed = false; syncExportGate();
       toast('框已更新，请重新开始批量修复');
     }
     updateRunBtn();
@@ -1679,6 +1735,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     } else {
       cx.putImageData(imgData, 0, 0);
     }
+    // 可选：在原框位置贴用户自己的图标（无图标时不做任何改动）
+    if (window.__JX_FLOW__ && window.__JX_FLOW__.stampIcon) {
+      window.__JX_FLOW__.stampIcon(cx, W, H, rectsPx);
+    }
     return c;
   }
 
@@ -1691,7 +1751,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     if (!B.canonical.length) { toast('请先在页面上拖一个框，再开始'); return; }
     if (!B.pages.length) return;
     B.busy = true; lockUI(true); setFlow(3);
-    $('batchExport').style.display = 'none';
+    B.confirmed = false; syncExportGate();
+    if (window.__JX_FLOW_SET) window.__JX_FLOW_SET('processing');
     var t0 = performance.now();
     var queue = [];
     B.pages.forEach(function (p, i) { if (!p.skipped) queue.push(i); });
@@ -1722,9 +1783,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       B.ms = Math.round(performance.now() - t0);
       var okCount = B.pages.filter(function (q) { return q.resultPng; }).length;
       setProgress(1, 1, '完成：' + okCount + ' 页已修复 · 用时 ' + B.ms + ' 毫秒' + (failed.length ? ' · 失败 ' + failed.join(',') : ''));
-      $('batchExport').style.display = 'flex';
+      B.confirmed = false; syncExportGate();
       setFlow(4);
-      toast('批量修复完成 · ' + okCount + ' 页 · ' + B.ms + 'ms');
+      if (window.__JX_FLOW_SET) window.__JX_FLOW_SET('preview');
+      toast('批量修复完成 · ' + okCount + ' 页 · ' + B.ms + 'ms，确认满意后再导出');
     } catch (e) {
       console.error(e); toast('批量处理出错：' + e.message);
     } finally {
@@ -1846,6 +1908,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   /* ---------------- 导出 ---------------- */
   async function exportZip(silent) {
+    if (!silent && !B.confirmed) throw new Error('请先预览并点「预览满意，启用导出」');
     if (!window.JSZip) throw new Error('JSZip 未加载');
     var list = B.pages.filter(function (p) { return p.resultPng || p.skipped; });
     if (!list.length) throw new Error('还没有可导出的页面');
@@ -1863,6 +1926,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
 
   async function exportPdf(silent) {
+    if (!silent && !B.confirmed) throw new Error('请先预览并点「预览满意，启用导出」');
     if (!window.PDFLib) throw new Error('pdf-lib 未加载');
     var dpi = +($('dpiSel') && $('dpiSel').value) || DPI_DEFAULT;
     var doc = await PDFLib.PDFDocument.create();
@@ -1937,8 +2001,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     btn.disabled = !ready;
   }
 
+  // 导出闸门：结果生成后先只给“确认”按钮，确认后才出现 ZIP / PDF
+  function syncExportGate() {
+    var hasResult = B.pages.some(function (p) { return !!p.resultPng; });
+    var exp = $('batchExport'), cf = $('batchConfirm');
+    if (exp) exp.style.display = (B.confirmed && hasResult) ? 'flex' : 'none';
+    if (cf) cf.style.display = (!B.confirmed && hasResult) ? 'flex' : 'none';
+  }
+
   function resetBatch(silent) {
-    B.pages = []; B.cur = 0; B.canonical = []; B.cands = []; B.ms = 0;
+    B.pages = []; B.cur = 0; B.canonical = []; B.cands = []; B.ms = 0; B.confirmed = false;
     baseImage = null; S.rects = [];
     stage.width = stage.height = 0;
     $('editor').classList.remove('active');
@@ -1961,8 +2033,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       name: $('fileInfo').textContent
     } : null;
     B.active = true;
-    document.body.classList.add('mode-batch');
-    $('modeTabSingle').classList.remove('active');
+    document.body.classList.add('mode-batch');    $('modeTabSingle').classList.remove('active');
     $('modeTabBatch').classList.add('active');
     baseImage = null; S.rects = [];
     lineState.shapes = []; lineState.sel = null; lineState.act = null; lineState.active = false;
@@ -2040,7 +2111,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         var i = +skip.getAttribute('data-skip');
         B.pages[i].skipped = !B.pages[i].skipped;
         B.pages[i].resultPng = null;
-        $('batchExport').style.display = 'none';
+        B.confirmed = false; syncExportGate();
         renderStrip(); updateRunBtn();
         return;
       }
@@ -2057,6 +2128,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     });
 
     $('btnBatchRun').addEventListener('click', runBatch);
+    $('btnBatchConfirm').addEventListener('click', function () {
+      B.confirmed = true;
+      syncExportGate();
+      if (window.__JX_FLOW_SET) window.__JX_FLOW_SET('done');
+      toast('已启用导出：选择下载 ZIP 或合成 PDF');
+    });
     $('btnZip').addEventListener('click', function () { exportZip(false).catch(function (e) { toast('导出 ZIP 失败：' + e.message); }); });
     $('btnPdf').addEventListener('click', function () { exportPdf(false).catch(function (e) { toast('导出 PDF 失败：' + e.message); }); });
     $('btnBatchClear').addEventListener('click', function () { if (!B.busy) resetBatch(); });
@@ -2144,6 +2221,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       for (var i = 0; i < buf.length; i += CH) s += String.fromCharCode.apply(null, buf.subarray(i, i + CH));
       return btoa(s);
     },
+    // 导出闸门验证：未经确认时非静默导出应抛错
+    tryExportZip: async function () {
+      try { await exportZip(false); return 'no-throw'; }
+      catch (e) { return e.message; }
+    },
+    gateInfo: function () {
+      return {
+        confirmed: B.confirmed,
+        hasResult: B.pages.some(function (p) { return !!p.resultPng; }),
+        exportDisplay: $('batchExport') ? $('batchExport').style.display : 'no-el',
+        confirmDisplay: $('batchConfirm') ? $('batchConfirm').style.display : 'no-el'
+      };
+    },
     // 单图模式等价性：把某一页当作单图跑 repair()，用于逐像素对比
     singleRepairPage: async function (pageIndex, rectPx) {
       var p = B.pages[pageIndex];
@@ -2156,6 +2246,226 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     },
     state: B
   };
+})();
+
+</script>
+<!-- ===== 交付流程状态机：预览确认后才可下载 ===== -->
+<script>
+/* ============================================================
+   净像 · 交付流程状态机（上传 → 处理 → 预览确认 → 可下载）
+   ------------------------------------------------------------
+   为什么要这一层：
+   用户明确要求「先预览，确认满意后才出现/启用下载按钮，且确认前不得自动
+   下载或打开文件」。本模块只做三件事：
+     1) 维护可见状态（等待上传 / 已上传 / 处理中 / 预览待确认 / 可下载）；
+     2) 把下载按钮锁在「确认」之后，任何重新处理都会自动上锁；
+     3) 提供可选的「图标替换」——去水印后在原位置贴自己的图标。
+   不改任何修复算法；无图标时输出与之前逐字节一致。
+   ============================================================ */
+(function () {
+  'use strict';
+  if (window.__JX_FLOW__) return;
+
+  var ST = window.__JX_FLOW__ = { state: 'idle', icon: null, iconOn: false, iconName: '' };
+
+  var TEXT = {
+    idle: '等待上传图片',
+    ready: '图片已打开，框住水印后点「开始修复」',
+    processing: '正在处理，请稍候…',
+    preview: '预览中：确认满意后才可下载',
+    done: '已确认，可下载成品'
+  };
+
+  function el(id) { return document.getElementById(id); }
+
+  function set(state, msg) {
+    ST.state = state;
+    var bar = el('stateBar');
+    if (bar) bar.className = 'state-bar s-' + state;
+    var t = el('stateText');
+    if (t) t.textContent = msg || TEXT[state] || '';
+
+    var dl = el('btnDownload'), cf = el('btnConfirm'), hint = el('dlHint');
+    if (dl) dl.disabled = state !== 'done';
+    if (cf) cf.style.display = state === 'preview' ? 'inline-flex' : 'none';
+    if (hint) {
+      if (state === 'preview') hint.textContent = '请拖动白线对比；满意点「确认满意，启用下载」，不满意可重新修复';
+      else if (state === 'done') hint.textContent = '已启用下载：点「下载修复结果」保存到本机，不会自动下载';
+      else hint.textContent = '';
+    }
+    // 批量面板的导出闸门由批量模块自己维护，这里只同步状态灯
+  }
+  window.__JX_FLOW_SET = set;
+
+  /* ---------------- 图标替换 ---------------- */
+  function drawContain(cx, img, r) {
+    var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    if (!iw || !ih || r.w <= 0 || r.h <= 0) return false;
+    var k = Math.min(r.w * 0.72 / iw, r.h * 0.72 / ih, 4);   // 留边距，像角标而不是贴满整框
+    var w = iw * k, h = ih * k;
+    cx.save();
+    cx.drawImage(img, r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h);
+    cx.restore();
+    return true;
+  }
+
+  // 供修复流程调用：rectsPx 省略时按当前画布的 S.rects 换算
+  ST.stampIcon = function (cx, W, H, rectsPx) {
+    if (!ST.iconOn || !ST.icon) return false;
+    var rs = rectsPx;
+    if (!rs) {
+      var s = (typeof S !== 'undefined' && S.scale) || 1;
+      rs = (S.rects || []).map(function (r) {
+        return { x: r.x / s, y: r.y / s, w: r.w / s, h: r.h / s };
+      });
+    }
+    var okAny = false;
+    rs.forEach(function (r) {
+      r = { x: Math.max(0, r.x), y: Math.max(0, r.y), w: Math.min(r.w, W - r.x), h: Math.min(r.h, H - r.y) };
+      if (drawContain(cx, ST.icon, r)) okAny = true;
+    });
+    return okAny;
+  };
+
+  function setIcon(src, name) {
+    var img = new Image();
+    img.onload = function () {
+      ST.icon = img; ST.iconOn = true; ST.iconName = name || '自定义图标';
+      var pv = el('iconPreview');
+      if (pv) { pv.src = src; pv.style.display = 'block'; }
+      var d = el('iconDesc');
+      if (d) d.textContent = '已启用「' + ST.iconName + '」：会贴在框内居中位置；重新修复即可看到效果。';
+      toast('已启用图标替换，点「开始修复」查看效果');
+      if (ST.state === 'done') set('preview');
+    };
+    img.onerror = function () { toast('图标读取失败，请换一张 PNG/JPG'); };
+    img.src = src;
+  }
+
+  function clearIcon() {
+    ST.icon = null; ST.iconOn = false; ST.iconName = '';
+    var pv = el('iconPreview'); if (pv) { pv.style.display = 'none'; pv.src = ''; }
+    var d = el('iconDesc');
+    if (d) d.textContent = '去掉水印后，可在原位置放上你自己的图标（如品牌角标、课程标记）。批量模式下会按同一相对位置贴到每一页。';
+    toast('已关闭图标替换');
+  }
+
+  function makeDefaultIcon() {
+    var c = document.createElement('canvas'); c.width = 160; c.height = 160;
+    var x = c.getContext('2d');
+    var g = x.createLinearGradient(0, 0, 160, 160);
+    g.addColorStop(0, '#0F9E8E'); g.addColorStop(1, '#5B6EE1');
+    x.fillStyle = g; x.beginPath(); x.arc(80, 80, 74, 0, 7); x.fill();
+    x.fillStyle = '#fff'; x.font = 'bold 66px "Microsoft YaHei",sans-serif';
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('净', 80, 84);
+    return c.toDataURL('image/png');
+  }
+
+  function bindIcon() {
+    var input = el('iconInput'), pick = el('btnIconPick');
+    if (!pick || !input) return;
+    pick.addEventListener('click', function () { input.click(); });
+    input.addEventListener('change', function () {
+      var f = input.files && input.files[0]; if (!f) return;
+      var fr = new FileReader();
+      fr.onload = function () { setIcon(fr.result, f.name.replace(/\.[^.]+$/, '')); };
+      fr.readAsDataURL(f);
+      input.value = '';
+    });
+    el('btnIconDefault').addEventListener('click', function () { setIcon(makeDefaultIcon(), '内置标记'); });
+    el('btnIconClear').addEventListener('click', clearIcon);
+  }
+
+  /* ---------------- 流程闸门 ---------------- */
+  function wrap() {
+    var _showResult = window.showResult;
+    if (typeof _showResult === 'function') {
+      window.showResult = function (url) {
+        // 无图标：原样显示；有图标：解码 → 在框内贴图标 → 重新编码后再显示，
+        // 这样 repair() 本体逐字未改，算法等价性测试仍成立。
+        if (!ST.iconOn || !ST.icon) {
+          _showResult.apply(this, arguments);
+          set('preview');
+          return;
+        }
+        var self = this, args = arguments;
+        var im = new Image();
+        im.onload = function () {
+          var c = document.createElement('canvas');
+          c.width = im.naturalWidth; c.height = im.naturalHeight;
+          var cx = c.getContext('2d');
+          cx.drawImage(im, 0, 0);
+          ST.stampIcon(cx, c.width, c.height);
+          _showResult.call(self, c.toDataURL('image/png'));
+          set('preview');
+        };
+        im.onerror = function () {
+          _showResult.apply(self, args);
+          set('preview');
+        };
+        im.src = url;
+      };
+    }
+
+    var _download = window.downloadResult;
+    window.downloadResult = function () {
+      if (ST.state !== 'done') {
+        toast('请先预览确认：满意后点「确认满意，启用下载」');
+        return;
+      }
+      return _download.apply(this, arguments);
+    };
+
+    var _checkReady = window.checkReady;
+    if (typeof _checkReady === 'function') {
+      window.checkReady = function () {
+        _checkReady.apply(this, arguments);
+        if (ST.state === 'idle' && typeof baseImage !== 'undefined' && baseImage) set('ready');
+      };
+    }
+
+    var _resetAll = window.resetAll;
+    window.resetAll = function () {
+      var r = _resetAll.apply(this, arguments);
+      set('idle');
+      return r;
+    };
+
+    var btn = el('btnProcess');
+    if (btn) btn.addEventListener('click', function () { set('processing'); });
+
+    var cf = el('btnConfirm');
+    if (cf) cf.addEventListener('click', function () {
+      set('done');
+      toast('已启用下载，点「下载修复结果」即可保存');
+    });
+
+    // 模式切换后按当前实际情况刷新状态，避免显示过期提示
+    ['modeTabSingle', 'modeTabBatch'].forEach(function (id) {
+      var b = el(id); if (!b) return;
+      b.addEventListener('click', function () {
+        setTimeout(function () {
+          var B = window.__JX_BATCH__;
+          if (B && B.active) {
+            if (!B.pages.length) return set('idle');
+            return set(B.pages.some(function (p) { return p.resultPng; }) ? 'preview' : 'ready');
+          }
+          if (typeof baseImage !== 'undefined' && baseImage) set(S.resultData ? 'preview' : 'ready');
+          else set('idle');
+        }, 30);
+      });
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { bindIcon(); wrap(); });
+  } else { bindIcon(); wrap(); }
+
+  // 仅供自动化测试调用，不影响正常使用
+  ST.__testSetIcon = setIcon;
+  ST.__testClearIcon = clearIcon;
+  ST.__testDefaultIcon = function () { setIcon(makeDefaultIcon(), '内置标记'); };
 })();
 
 </script>
