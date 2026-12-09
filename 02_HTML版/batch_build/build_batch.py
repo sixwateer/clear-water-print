@@ -7,7 +7,8 @@
    重复执行结果完全一致，不会把改动叠加上去。
 2. 第三方库（pdf.js / JSZip / pdf-lib）与 pdf.js 的 worker 源码全部内联，
    双击 file:// 打开、断网也能用，不请求任何网络资源。
-3. 只做"拼接"，不改单图模式的任何一行代码——单图算法与交互保持原样。
+3. 以权威基准为母版做"拼接"；单图算法与移动兼容补丁在构建期由 patch_sources.py
+   以唯一锚点文本替换注入，基准文件本身保持只读、不被直接改写。
 
 用法：
     python "02_HTML版/build/build_batch.py"
@@ -18,6 +19,8 @@ import hashlib
 import shutil
 import sys
 from pathlib import Path
+
+from patch_sources import patch_algorithm
 
 HERE = Path(__file__).resolve().parent          # 02_HTML版/build
 HTML_DIR = HERE.parent                          # 02_HTML版
@@ -70,6 +73,10 @@ def build() -> Path:
     raw = BASE.read_bytes().decode("utf-8")
     crlf = "\r\n" in raw
     html = raw.replace("\r\n", "\n")   # 统一用 LF 组装，最后再还原成基准的换行风格
+
+    # 2.5) 构建期注入：算法触边修复 + 单图移动兼容（基准保持只读）
+    html = patch_algorithm(html)
+
     css = read(HERE / "batch_style.css")
     css2 = read(HERE / "flow_style.css")
     ui = read(HERE / "batch_ui.html")

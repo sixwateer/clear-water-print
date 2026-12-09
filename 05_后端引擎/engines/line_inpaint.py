@@ -110,22 +110,34 @@ def _close_mask(m: np.ndarray, w: int, h: int) -> np.ndarray:
     return _morph(_morph(m, w, h, "dilate"), w, h, "erode")
 
 
-def _coons(region: np.ndarray, w: int, h: int) -> np.ndarray:
-    """双线性协调插值：region 形状 (w*h, 3)，与 HTML _coons 同索引。"""
+def _coons(region: np.ndarray, w: int, h: int, edge: dict | None = None) -> np.ndarray:
+    """双线性协调插值：region 形状 (w*h, 3)，与 HTML _coons 同索引。
+
+    ``edge`` 为触边信息 {x1,y1,x2,y2,W,H,exp}，与 HTML 构建期补丁同构：
+    修复框贴到图像边缘时，外扩区被裁掉，ROI 最外沿落在修复区内（被水印污染），
+    此时四条取样边按 ``min(exp, min(w,h)/4)`` 向内缩进，改用内侧干净像素作
+    Coons 边界。非触边时内缩量为 0，索引与原版完全一致（逐字节不变）。
+    """
     out = np.empty_like(region)
+    lim = max(1, min(w, h) // 4)
+    m = max(1, min(int(edge.get("exp", 0)), lim)) if edge else 0
+    il = m if edge and edge.get("x1") == 0 else 0
+    ir = m if edge and edge.get("x2") == edge.get("W") else 0
+    it = m if edge and edge.get("y1") == 0 else 0
+    ib = m if edge and edge.get("y2") == edge.get("H") else 0
     for c in range(3):
         for j in range(h):
             b = j / (h - 1) if h > 1 else 0.0
             for i in range(w):
                 a = i / (w - 1) if w > 1 else 0.0
-                top = region[i * 3 + c]
-                bot = region[((h - 1) * w + i) * 3 + c]
-                lf = region[j * w * 3 + c]
-                rt = region[(j * w + w - 1) * 3 + c]
-                c00 = region[c]
-                c01 = region[(w - 1) * 3 + c]
-                c10 = region[((h - 1) * w) * 3 + c]
-                c11 = region[((h - 1) * w + w - 1) * 3 + c]
+                top = region[(it * w + i) * 3 + c]
+                bot = region[((h - 1 - ib) * w + i) * 3 + c]
+                lf = region[(j * w + il) * 3 + c]
+                rt = region[(j * w + w - 1 - ir) * 3 + c]
+                c00 = region[(it * w + il) * 3 + c]
+                c01 = region[(it * w + w - 1 - ir) * 3 + c]
+                c10 = region[((h - 1 - ib) * w + il) * 3 + c]
+                c11 = region[((h - 1 - ib) * w + w - 1 - ir) * 3 + c]
                 out[(j * w + i) * 3 + c] = (
                     (top * (1 - b) + bot * b)
                     + (lf * (1 - a) + rt * a)
@@ -185,9 +197,9 @@ def _write_mask(dst: np.ndarray, src: np.ndarray, W: int, x1: int, y1: int, rw: 
             dst[d + 2] = np.clip(np.rint(src[k * 3 + 2]), 0, 255)
 
 
-def _coons_full(rgb: np.ndarray, rw: int, rh: int) -> np.ndarray:
+def _coons_full(rgb: np.ndarray, rw: int, rh: int, edge: dict | None = None) -> np.ndarray:
     """整框 Coons（矩形 smartFill 用，写回整个 ROI）。"""
-    return _coons(rgb, rw, rh)
+    return _coons(rgb, rw, rh, edge)
 
 
 def polygon_inpaint(image: Image.Image, polygons: list[list[tuple[float, float]]],
@@ -259,6 +271,8 @@ def polygon_inpaint(image: Image.Image, polygons: list[list[tuple[float, float]]
                 rgb[t] = flat[s]
                 rgb[t + 1] = flat[s + 1]
                 rgb[t + 2] = flat[s + 2]
+        # 触边信息：ROI 贴到图像边缘时，Coons 四边向内缩进取样（对齐 HTML 构建期补丁）
+        edge = {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "W": W, "H": H, "exp": exp}
 
         method = "skip"
         if mode == "average":
@@ -344,14 +358,14 @@ def polygon_inpaint(image: Image.Image, polygons: list[list[tuple[float, float]]
             # mask 外的笔画全部丢弃，诊断只作用于线条内
             m[mask == 0] = 0
             if (poly_w / poly_h >= ASPECT and polarity == "light" and cov > COV_HIGH) or cov < COV_LOW:
-                _write_mask(flat, _coons(rgb, rw, rh), W, x1, y1, rw, rh, mask)
+                _write_mask(flat, _coons(rgb, rw, rh, edge), W, x1, y1, rw, rh, mask)
                 method = "smooth"
             else:
                 md = _morph(m, rw, rh, "dilate")
                 md[mask == 0] = 0
                 mc = int(md.sum())
                 if mc < rw * rh * COV_LOW:
-                    _write_mask(flat, _coons(rgb, rw, rh), W, x1, y1, rw, rh, mask)
+                    _write_mask(flat, _coons(rgb, rw, rh, edge), W, x1, y1, rw, rh, mask)
                     method = "smooth"
                 else:
                     filled = _diffuse(rgb, rw, rh, md, max(iters, ITER_FLOOR))

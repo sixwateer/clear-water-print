@@ -1,0 +1,370 @@
+{
+  "meta": {
+    "page": "D:\\去水印\\02_HTML版\\净像去水印_普通版_双击即用.html",
+    "smallFixture": "D:\\去水印\\08_自测\\fixtures\\test_10pages.pdf",
+    "largeFixture": "D:\\去水印\\08_自测\\fixtures\\real_report_8p_sanitized.pdf",
+    "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "htmlMtime": "2026-12-09T13:58:13.034Z",
+    "startedAt": "2026-12-09T14:08:11.005Z",
+    "finishedAt": "2026-12-09T14:09:01.538Z",
+    "note": "所有 picker 均 stub；<a download> 原生 click 被拦截，仅计数不落盘；真实鼠标点击由 page.click 触发以保留 user activation。"
+  },
+  "summary": {
+    "total": 8,
+    "confirmed": 1,
+    "notConfirmed": 5,
+    "info": 2
+  },
+  "cases": [
+    {
+      "id": "activation_small_pdf",
+      "name": "小 PDF：picker 在点击同步阶段调用，用户激活保持有效",
+      "verdict": "INFO",
+      "reproduction": "10 页 test_10pages.pdf 批量修复并确认 → stub picker 成功 → 真实鼠标点击 #btnZip、#btnPdf，记录点击与 picker 调用的 performance.now() 差及 navigator.userActivation",
+      "observed": {
+        "setup": {
+          "pages": 10,
+          "results": 10
+        },
+        "picks": [
+          {
+            "clickId": "btnZip",
+            "sinceClickMs": 1,
+            "clickActivation": {
+              "isActive": true,
+              "hasBeenActive": true,
+              "supported": true
+            },
+            "activation": {
+              "isActive": true,
+              "hasBeenActive": true,
+              "supported": true
+            },
+            "suggestedName": "净像_批量修复_20261209_2208.zip"
+          },
+          {
+            "clickId": "btnPdf",
+            "sinceClickMs": 0,
+            "clickActivation": {
+              "isActive": true,
+              "hasBeenActive": true,
+              "supported": true
+            },
+            "activation": {
+              "isActive": true,
+              "hasBeenActive": true,
+              "supported": true
+            },
+            "suggestedName": "净像_批量修复_20261209_2208.pdf"
+          }
+        ],
+        "anchors": 0,
+        "worstDelayMs": 1
+      },
+      "impact": "现版本已先取保存句柄再生成 Blob，点击 → picker 延迟约 1ms，isActive=true；小样本激活风险已消除",
+      "suggestion": "保持 pickSaveTarget() 在异步生成内容之前调用的现有实现",
+      "promptTexts": []
+    },
+    {
+      "id": "activation_large_pdf",
+      "name": "大 PDF：异步生成 Blob 后再调 picker 的用户激活状态",
+      "verdict": "INFO",
+      "reproduction": "1.79MB / 8 页 real_report_8p_sanitized.pdf 批量修复并确认 → stub picker 成功 → 真实鼠标点击 #btnPdf，记录点击 → picker 延迟与激活状态",
+      "observed": {
+        "picks": [
+          {
+            "clickId": "btnPdf",
+            "sinceClickMs": 1,
+            "clickActivation": {
+              "isActive": true,
+              "hasBeenActive": true,
+              "supported": true
+            },
+            "activation": {
+              "isActive": true,
+              "hasBeenActive": true,
+              "supported": true
+            },
+            "suggestedName": "净像_批量修复_20261209_2208.pdf"
+          }
+        ],
+        "blobSize": 5997746,
+        "anchors": 0,
+        "toasts": [],
+        "setup": {
+          "pages": 8,
+          "results": 8
+        },
+        "wallMs": 2513
+      },
+      "impact": "1.79MB/8 页大 PDF 下 isActive={\"isActive\":true,\"hasBeenActive\":true,\"supported\":true}、延迟 1ms；现版本先取句柄再生成 Blob，激活风险已消除。A3 证明 5.5s 后 isActive 会变 false，说明原实现的边界风险真实存在",
+      "suggestion": "保持 pickSaveTarget() 前置；若未来改回先生成后取句柄，必须加 userActivation 检测",
+      "promptTexts": []
+    },
+    {
+      "id": "activation_control",
+      "name": "受控对比：点击即刻调用 vs 等待 5.5 秒后调用 picker",
+      "verdict": "CONFIRMED",
+      "reproduction": "测试页临时按钮（真实 mouse click）→ onclick 内分别 await 0ms / 2000ms / 5500ms 再调 stub picker，记录 userActivation",
+      "observed": {
+        "direct": {
+          "sinceClickMs": 3,
+          "clickActivation": {
+            "isActive": true,
+            "hasBeenActive": true,
+            "supported": true
+          },
+          "activation": {
+            "isActive": true,
+            "hasBeenActive": true,
+            "supported": true
+          },
+          "errorName": null
+        },
+        "after2s": {
+          "sinceClickMs": 2007,
+          "clickActivation": {
+            "isActive": true,
+            "hasBeenActive": true,
+            "supported": true
+          },
+          "activation": {
+            "isActive": true,
+            "hasBeenActive": true,
+            "supported": true
+          },
+          "errorName": null
+        },
+        "after55s": {
+          "sinceClickMs": 5500,
+          "clickActivation": {
+            "isActive": true,
+            "hasBeenActive": true,
+            "supported": true
+          },
+          "activation": {
+            "isActive": false,
+            "hasBeenActive": true,
+            "supported": true
+          },
+          "errorName": null
+        }
+      },
+      "impact": "证实 transient activation 会在数秒后失效；生产实现「先 await 生成 Blob 再调 picker」在大文件/慢机器上会踩中该窗口",
+      "suggestion": "同 activation_large_pdf：先取文件句柄再生成内容",
+      "promptTexts": []
+    },
+    {
+      "id": "picker_error_swallowed",
+      "name": "SecurityError / NotAllowedError 回退时是否暴露真实错误名",
+      "verdict": "NOT_CONFIRMED",
+      "reproduction": "确认导出后 stub picker 分别抛 SecurityError、NotAllowedError（模拟激活失效/权限被拒），点击 #btnZip，记录 error.name 与实际 toast",
+      "observed": {
+        "setup": {
+          "pages": 10,
+          "results": 10
+        },
+        "attempts": [
+          {
+            "injected": "SecurityError",
+            "observed": {
+              "picks": [
+                {
+                  "errorName": "SecurityError",
+                  "activation": {
+                    "isActive": true,
+                    "hasBeenActive": true,
+                    "supported": true
+                  },
+                  "sinceClickMs": 1
+                }
+              ],
+              "anchors": [
+                "净像_批量修复_20261209_2208.zip"
+              ],
+              "writes": 0,
+              "toasts": [
+                "直接写入不可用（SecurityError），已回退普通下载；若被 Windows 拦截，请右键解除锁定"
+              ]
+            }
+          },
+          {
+            "injected": "NotAllowedError",
+            "observed": {
+              "picks": [
+                {
+                  "errorName": "NotAllowedError",
+                  "activation": {
+                    "isActive": true,
+                    "hasBeenActive": true,
+                    "supported": true
+                  },
+                  "sinceClickMs": 0
+                }
+              ],
+              "anchors": [
+                "净像_批量修复_20261209_2208.zip"
+              ],
+              "writes": 0,
+              "toasts": [
+                "直接写入不可用（NotAllowedError），已回退普通下载；若被 Windows 拦截，请右键解除锁定"
+              ]
+            }
+          }
+        ]
+      },
+      "impact": "现版本回退文案已带上具体错误名（如“直接写入不可用（SecurityError）…”），原“统一提示浏览器不支持、掩盖原因”的风险已修复",
+      "suggestion": "保持 fallbackDownload() 按 reason 区分文案；仍建议对 SecurityError 单独提示“请重新点击导出”",
+      "promptTexts": [
+        "直接写入不可用（SecurityError），已回退普通下载；若被 Windows 拦截，请右键解除锁定",
+        "直接写入不可用（NotAllowedError），已回退普通下载；若被 Windows 拦截，请右键解除锁定"
+      ]
+    },
+    {
+      "id": "export_double_click",
+      "name": "导出按钮并发点击是否产生两次保存",
+      "verdict": "NOT_CONFIRMED",
+      "reproduction": "批量修复并确认后，stub picker 成功，同步连续触发 btnZip.click() 两次（模拟双击）；记录 picker 次数、写入次数、按钮 disabled 状态",
+      "observed": {
+        "pickerCalls": 1,
+        "writes": 1,
+        "closes": 1,
+        "anchors": 0,
+        "toasts": [],
+        "clickIds": [
+          "btnZip"
+        ],
+        "setup": {
+          "pages": 10,
+          "results": 10
+        },
+        "disabledAfterConfirm": {
+          "zip": false,
+          "pdf": false
+        }
+      },
+      "impact": "现版本已有 B.exporting 锁 + setExportButtonsDisabled(true)，第一次点击即禁用按钮，第二次点击被忽略；静态审查的并发风险已修复。注：静态审查称 lockUI 未含 btnZip/btnPdf 并不准确，源码已含，但导出阶段原先确实无锁",
+      "suggestion": "保持 B.exporting 与按钮禁用逻辑",
+      "promptTexts": []
+    },
+    {
+      "id": "blob_url_revoke",
+      "name": "回退下载：Blob URL 是否仍在 1500ms 过早 revoke",
+      "verdict": "NOT_CONFIRMED",
+      "reproduction": "确认导出后把 showSaveFilePicker 置 undefined → stub 拦截 <a download> 并 hook URL.createObjectURL/revokeObjectURL/setTimeout → 等 2.2s 后 fetch 该 blob URL",
+      "observed": {
+        "urlCount": 1,
+        "createdSize": 717120,
+        "revokedWithin22s": false,
+        "scheduledDelays": [
+          60000,
+          2600
+        ],
+        "hrefIsBlob": true,
+        "anchorName": "净像_批量修复_20261209_2208.zip",
+        "fetchAfter22s": "ok-200",
+        "toasts": [
+          "当前浏览器不支持直接写入，已走普通下载；若被 Windows 拦截，请右键解除锁定"
+        ],
+        "setup": {
+          "pages": 10,
+          "results": 10
+        }
+      },
+      "impact": "现版本 revoke 延迟已改为 60000ms；2.2s 后 URL 仍可 fetch，原“大 Blob 下载未启动就被回收”的风险已修复",
+      "suggestion": "保持 60s revoke；如需更稳妥可改为下载完成后再回收",
+      "promptTexts": [
+        "当前浏览器不支持直接写入，已走普通下载；若被 Windows 拦截，请右键解除锁定"
+      ]
+    },
+    {
+      "id": "reset_all_while_busy",
+      "name": "批量处理中点击「处理下一张」是否会清空 B.pages",
+      "verdict": "NOT_CONFIRMED",
+      "reproduction": "批量 run() 进入 busy 后约 400ms，点击单图区 onclick=\"resetAll()\" 的「处理下一张」按钮",
+      "observed": {
+        "during": {
+          "before": {
+            "busy": true,
+            "pages": 10,
+            "nextBtnVisible": false
+          },
+          "clicked": true
+        },
+        "runResult": {
+          "ok": {
+            "pages": 10,
+            "ms": 2573,
+            "ok": 10
+          },
+          "err": null
+        },
+        "after": {
+          "pages": 10,
+          "results": 10,
+          "busy": false,
+          "state": "preview",
+          "toasts": [
+            "正在处理或导出，请稍候",
+            "批量修复完成 · 10 页 · 2573ms，确认满意后再导出"
+          ]
+        },
+        "pageErrors": []
+      },
+      "impact": "现版本 resetAll 包装增加 B.busy/B.exporting 判断并提示“正在处理或导出，请稍候”，批次未被清空，风险已修复",
+      "suggestion": "保持当前 B.busy/B.exporting 守卫",
+      "promptTexts": [
+        "正在处理或导出，请稍候",
+        "批量修复完成 · 10 页 · 2573ms，确认满意后再导出"
+      ]
+    },
+    {
+      "id": "batch_confirm_enables_single_download",
+      "name": "批量确认是否误启用单图“下载修复结果”",
+      "verdict": "NOT_CONFIRMED",
+      "reproduction": "单图修复得到旧 S.resultData（下载按钮禁用）→ 切批量、修复、点确认 → 切回单图并点击 #btnDownload；另直接调 downloadResult() 做纵深检查",
+      "observed": {
+        "before": {
+          "state": "preview",
+          "dlDisabled": true,
+          "hasResult": true,
+          "resultLen": 4842
+        },
+        "afterConfirm": {
+          "state": "done",
+          "dlDisabled": true,
+          "dlVisibleInBatch": false,
+          "batchPages": 10,
+          "resultLen": 4842
+        },
+        "backToSingle": {
+          "state": "done",
+          "dlDisabled": true,
+          "dlVisible": false,
+          "resultLen": 4842
+        },
+        "clicked": {
+          "anchors": [],
+          "toasts": [],
+          "state": "preview",
+          "dlDisabled": true
+        },
+        "residual": {
+          "anchors": [],
+          "toasts": [
+            "请先预览确认：满意后点「确认满意，启用下载」"
+          ]
+        }
+      },
+      "impact": "现版本 __JX_FLOW_SET(\"done\", ..., {lockDownload:true}) 保持 btnDownload 禁用，UI 路径风险已修复；残余：downloadResult() 函数本身仍只判断 S.resultData，直接调用仍会下载旧结果（非 UI 可达路径）",
+      "suggestion": "保持 lockDownload；如要纵深防御，可在 downloadResult() 内增加 __JX_FLOW__.state !== \"done\" 或 lockDownload 判断",
+      "promptTexts": []
+    }
+  ],
+  "pageErrors": [],
+  "notes": [
+    "激活判定基准：Chrome 的 transient user activation 通常约 5 秒；A3 受控延迟给出本机实测边界（0s/2s 有效，5.5s 失效）。",
+    "测试期间生产 HTML 被并行修复：现版本已先 pickSaveTarget 再生成 Blob、加 B.exporting 锁、revoke 改 60000ms、resetAll 加 busy 守卫、批量确认用 lockDownload。本轮结论均基于修复后版本（见 meta.htmlMtime）。",
+    "静态审查第 1 点需修正：batch_module.js:627-631 的 lockUI 实际包含 btnZip/btnPdf，但只在 run() 期间调用，导出阶段原先确实无锁。"
+  ]
+}

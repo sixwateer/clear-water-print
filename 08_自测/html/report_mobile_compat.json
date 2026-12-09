@@ -1,0 +1,181 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-09T15:50:51.137Z",
+    "html": "D:/去水印/02_HTML版/净像去水印_普通版_双击即用.html",
+    "fixture": "D:/去水印/08_自测/fixtures/test_10pages.pdf",
+    "viewport": {
+      "width": 390,
+      "height": 844,
+      "isMobile": true,
+      "hasTouch": true,
+      "deviceScaleFactor": 2
+    },
+    "browser": "Chrome (puppeteer-core, headless=new)",
+    "note": "仅新建本测试脚本与报告；未修改生产文件。<a download> 点击被拦截，不产生真实落盘下载；60s revoke 通过手动触发已断言的 60000ms 回调验证。File.arrayBuffer 在 Chrome 中继承自 Blob.prototype，故删除 Blob.prototype.arrayBuffer 以模拟旧 WebView 缺失。"
+  },
+  "summary": {
+    "total": 4,
+    "pass": 4,
+    "fail": 0,
+    "failedIds": [],
+    "pageErrorCount": 0,
+    "consoleErrorCount": 0
+  },
+  "cases": [
+    {
+      "id": "M1",
+      "title": "单图下载：blob: URL + 挂载 DOM + 文件名 + 60s revoke",
+      "status": "PASS",
+      "startedAt": "2026-12-09T15:50:44.346Z",
+      "evidence": {
+        "before": {
+          "anchor": {
+            "href": "blob:null/64f138b6-18b1-4b2a-8c0f-58c23f7e302d",
+            "download": "净像_修复结果.png",
+            "connected": true,
+            "parentTag": "BODY",
+            "at": 1796831445544
+          },
+          "timerDelay": 60000,
+          "timerIndex": 1,
+          "urlRec": {
+            "url": "blob:null/64f138b6-18b1-4b2a-8c0f-58c23f7e302d",
+            "type": "image/png",
+            "size": 566290,
+            "at": 1796831445544
+          },
+          "resultDataPrefix": "data:image/png;base64,"
+        },
+        "after": {
+          "revoked": true,
+          "stillConnected": false
+        },
+        "note": "60s 定时器以手动触发回调方式验证，已断言 delay=60000"
+      },
+      "finishedAt": "2026-12-09T15:50:45.557Z"
+    },
+    {
+      "id": "M2",
+      "title": "空 MIME + .png 文件名：单图与批量均接受",
+      "status": "PASS",
+      "startedAt": "2026-12-09T15:50:45.557Z",
+      "evidence": {
+        "file": {
+          "name": "empty_mime.png",
+          "type": "",
+          "size": 115
+        },
+        "single": {
+          "fileInfo": "empty_mime.png · 12×12",
+          "editorActive": true
+        },
+        "batch": {
+          "count": 1,
+          "name": "empty_mime.png",
+          "w": 12,
+          "h": 12
+        }
+      },
+      "finishedAt": "2026-12-09T15:50:45.642Z"
+    },
+    {
+      "id": "M4",
+      "title": "对比滑块 touchmove 阻止默认、touchend/touchcancel 复位、页面不滚动",
+      "status": "PASS",
+      "startedAt": "2026-12-09T15:50:45.642Z",
+      "evidence": {
+        "synth": {
+          "single": {
+            "boxWidth": 300,
+            "activePrevented": true,
+            "afterEndPrevented": false,
+            "afterCancelPrevented": false
+          },
+          "batch": {
+            "boxWidth": 300,
+            "activePrevented": true,
+            "afterEndPrevented": false,
+            "afterCancelPrevented": false
+          }
+        },
+        "scroll": {
+          "beforeY": 1352,
+          "afterY": 1352,
+          "delta": 0,
+          "x": 195,
+          "y": 402
+        }
+      },
+      "finishedAt": "2026-12-09T15:50:46.095Z"
+    },
+    {
+      "id": "M3M5M6",
+      "title": "删除 File.arrayBuffer 后 PDF 拆 10 页；MAX_SIDE<=1800；批量 run",
+      "status": "PASS",
+      "startedAt": "2026-12-09T15:50:46.095Z",
+      "evidence": {
+        "env": {
+          "innerWidth": 390,
+          "innerHeight": 844,
+          "coarse": false,
+          "deviceMemory": 16,
+          "hadArrayBuffer": "function"
+        },
+        "load": {
+          "before": {
+            "file": "function",
+            "blob": "function",
+            "ownOnFile": false
+          },
+          "after": {
+            "file": "undefined",
+            "blob": "undefined",
+            "instance": "undefined"
+          },
+          "restored": "function",
+          "count": 10,
+          "expectedMaxSide": 1800,
+          "pages": [
+            {
+              "w": 1190,
+              "h": 1684,
+              "name": "test_10pages · 第 1 页"
+            },
+            {
+              "w": 1190,
+              "h": 1684,
+              "name": "test_10pages · 第 2 页"
+            },
+            {
+              "note": "共10页，仅列前2页"
+            }
+          ],
+          "maxSideObserved": 1684
+        },
+        "run": {
+          "pages": 10,
+          "ms": 3787,
+          "ok": 10,
+          "wallMs": 3795,
+          "reportedMs": 3787
+        },
+        "probe": {
+          "w": 1350,
+          "h": 1800,
+          "maxSide": 1800
+        },
+        "pageErrors": [],
+        "consoleErrors": []
+      },
+      "finishedAt": "2026-12-09T15:50:50.572Z"
+    }
+  ],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "limitations": [
+    "桌面 Chrome 的 390px + hasTouch 模拟不等同于 QQ 浏览器 X5 真机；",
+    "真实下载未落盘，验证的是 <a download> 的属性、DOM 挂载与 revoke 行为；",
+    "CDP 合成触摸用于页面滚动断言，合成 TouchEvent 用于 defaultPrevented 与状态复位断言。",
+    "10 页夹具原始页仅 595x842pt，1800/2600 两档都会命中 scale=2；另用内存生成的 1200x1600pt 大页探针验证窄视口降档确实生效（实测 1350x1800）。"
+  ]
+}

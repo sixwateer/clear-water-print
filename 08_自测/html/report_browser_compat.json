@@ -1,0 +1,590 @@
+{
+  "meta": {
+    "generatedAt": "2026-12-09T15:50:05.370Z",
+    "html": "D:\\去水印\\02_HTML版\\净像去水印_普通版_双击即用.html",
+    "fixture": "D:\\去水印\\08_自测\\fixtures\\test_10pages.pdf",
+    "canonical": {
+      "x": 0.47,
+      "y": 0.895,
+      "w": 0.53,
+      "h": 0.075
+    },
+    "node": "v22.23.4",
+    "puppeteer": "23.11.1",
+    "browsers": [
+      {
+        "name": "Chrome",
+        "exe": "C:/Program Files/Google/Chrome/Application/chrome.exe"
+      },
+      {
+        "name": "Edge",
+        "exe": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+      }
+    ],
+    "launchArgs": [
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-background-networking",
+      "--disable-component-update",
+      "--disable-sync",
+      "--disable-extensions",
+      "--disable-cache",
+      "--disable-application-cache",
+      "--metrics-recording-only",
+      "--mute-audio"
+    ],
+    "note": "所有场景独立全新 user-data-dir；禁用缓存；外部网络请求被主动 abort；不点击真实保存按钮。"
+  },
+  "scenarios": [
+    {
+      "id": "chrome_file",
+      "browser": "Chrome",
+      "browserExe": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+      "protocol": "file",
+      "url": "file:///D:/%E5%8E%BB%E6%B0%B4%E5%8D%B0/02_HTML%E7%89%88/%E5%87%80%E5%83%8F%E5%8E%BB%E6%B0%B4%E5%8D%B0_%E6%99%AE%E9%80%9A%E7%89%88_%E5%8F%8C%E5%87%BB%E5%8D%B3%E7%94%A8.html",
+      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-chrome_file-DEoyd6",
+      "phase": "done",
+      "timing": {
+        "openWallMs": 448,
+        "loadEventMs": 421,
+        "domContentLoadedMs": 420,
+        "responseEndMs": 34,
+        "jxbReadyPageMs": 415,
+        "paints": [],
+        "pdfjsVersion": "2.16.105",
+        "jszip": "function",
+        "pdflib": "object",
+        "pdfSplitWallMs": 1136,
+        "batchRunWallMs": 2783,
+        "pdfBase64WallMs": 1623
+      },
+      "worker": {
+        "created": true,
+        "calls": [
+          {
+            "url": "blob:null/2830821b-e412-4ff9-8312-b97750026d8c",
+            "atMs": 700
+          }
+        ],
+        "src": "blob:null/bb34d348-545d-4c1e-b6b4-cb2b5d33c3c1",
+        "srcIsBlob": true,
+        "srcMatchesWorkerUrl": false,
+        "holderExists": true,
+        "holderSourceLength": 1060966,
+        "fakeWorkerFallback": false
+      },
+      "batch": {
+        "modeActive": true,
+        "pageCount": 10,
+        "firstPage": {
+          "w": 1190,
+          "h": 1684,
+          "thumbs": 10
+        },
+        "canonical": {
+          "x": 0.47,
+          "y": 0.895,
+          "w": 0.53,
+          "h": 0.075
+        },
+        "canonicalCount": 1,
+        "run": {
+          "pages": 10,
+          "ms": 2765,
+          "ok": 10
+        },
+        "gateBeforeConfirm": {
+          "confirmed": false,
+          "hasResult": true,
+          "exportDisplay": "none",
+          "confirmDisplay": "flex"
+        },
+        "confirmed": true,
+        "gateAfterConfirm": {
+          "confirmed": true,
+          "hasResult": true,
+          "exportDisplay": "flex",
+          "confirmDisplay": "none"
+        }
+      },
+      "pdf": {
+        "base64Length": 308356,
+        "header": "%PDF-1.7",
+        "hasPdfHeader": true,
+        "sizeBytes": 231265,
+        "sizeReasonable": true,
+        "pageCountRegex": 0,
+        "pageCountRegexNote": "pdf-lib 默认启用对象流，原始字节中 /Type /Page 不可见；页数以 pdf.js 解析结果为准",
+        "pageCountPdfjs": 10,
+        "pageSizePt": {
+          "w": 428,
+          "h": 606
+        },
+        "pdfjsError": null,
+        "valid": true
+      },
+      "consoleErrors": [],
+      "consoleWarnings": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "blockedExternalRequests": [],
+      "issues": [],
+      "status": "PASS",
+      "openDiagnostics": {
+        "consoleErrors": [],
+        "pageErrors": [],
+        "failedRequests": []
+      },
+      "realFailedRequests": []
+    },
+    {
+      "id": "chrome_http",
+      "browser": "Chrome",
+      "browserExe": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+      "protocol": "http",
+      "url": "http://127.0.0.1:64584/index.html",
+      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-chrome_http-t3jNqW",
+      "phase": "done",
+      "timing": {
+        "openWallMs": 411,
+        "loadEventMs": 377,
+        "domContentLoadedMs": 375,
+        "responseEndMs": 32,
+        "jxbReadyPageMs": 369,
+        "paints": [],
+        "pdfjsVersion": "2.16.105",
+        "jszip": "function",
+        "pdflib": "object",
+        "pdfSplitWallMs": 1030,
+        "batchRunWallMs": 3054,
+        "pdfBase64WallMs": 1730
+      },
+      "worker": {
+        "created": true,
+        "calls": [
+          {
+            "url": "blob:http://127.0.0.1:64584/e93a6d44-08a5-4a3e-8d68-e6a52b1db13c",
+            "atMs": 622
+          }
+        ],
+        "src": "blob:http://127.0.0.1:64584/e93a6d44-08a5-4a3e-8d68-e6a52b1db13c",
+        "srcIsBlob": true,
+        "srcMatchesWorkerUrl": true,
+        "holderExists": true,
+        "holderSourceLength": 1060966,
+        "fakeWorkerFallback": false
+      },
+      "batch": {
+        "modeActive": true,
+        "pageCount": 10,
+        "firstPage": {
+          "w": 1190,
+          "h": 1684,
+          "thumbs": 10
+        },
+        "canonical": {
+          "x": 0.47,
+          "y": 0.895,
+          "w": 0.53,
+          "h": 0.075
+        },
+        "canonicalCount": 1,
+        "run": {
+          "pages": 10,
+          "ms": 3034,
+          "ok": 10
+        },
+        "gateBeforeConfirm": {
+          "confirmed": false,
+          "hasResult": true,
+          "exportDisplay": "none",
+          "confirmDisplay": "flex"
+        },
+        "confirmed": true,
+        "gateAfterConfirm": {
+          "confirmed": true,
+          "hasResult": true,
+          "exportDisplay": "flex",
+          "confirmDisplay": "none"
+        }
+      },
+      "pdf": {
+        "base64Length": 308356,
+        "header": "%PDF-1.7",
+        "hasPdfHeader": true,
+        "sizeBytes": 231265,
+        "sizeReasonable": true,
+        "pageCountRegex": 0,
+        "pageCountRegexNote": "pdf-lib 默认启用对象流，原始字节中 /Type /Page 不可见；页数以 pdf.js 解析结果为准",
+        "pageCountPdfjs": 10,
+        "pageSizePt": {
+          "w": 428,
+          "h": 606
+        },
+        "pdfjsError": null,
+        "valid": true
+      },
+      "consoleErrors": [],
+      "consoleWarnings": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "blockedExternalRequests": [],
+      "issues": [],
+      "status": "PASS",
+      "openDiagnostics": {
+        "consoleErrors": [],
+        "pageErrors": [],
+        "failedRequests": []
+      },
+      "realFailedRequests": []
+    },
+    {
+      "id": "edge_file",
+      "browser": "Edge",
+      "browserExe": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+      "protocol": "file",
+      "url": "file:///D:/%E5%8E%BB%E6%B0%B4%E5%8D%B0/02_HTML%E7%89%88/%E5%87%80%E5%83%8F%E5%8E%BB%E6%B0%B4%E5%8D%B0_%E6%99%AE%E9%80%9A%E7%89%88_%E5%8F%8C%E5%87%BB%E5%8D%B3%E7%94%A8.html",
+      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-edge_file-l1DnWn",
+      "phase": "done",
+      "timing": {
+        "openWallMs": 467,
+        "loadEventMs": 438,
+        "domContentLoadedMs": 437,
+        "responseEndMs": 42,
+        "jxbReadyPageMs": 438,
+        "paints": [],
+        "pdfjsVersion": "2.16.105",
+        "jszip": "function",
+        "pdflib": "object",
+        "pdfSplitWallMs": 933,
+        "batchRunWallMs": 2775,
+        "pdfBase64WallMs": 1690
+      },
+      "worker": {
+        "created": true,
+        "calls": [
+          {
+            "url": "blob:null/5fd55e9f-cfcd-4676-8201-3821c9688bca",
+            "atMs": 689
+          }
+        ],
+        "src": "blob:null/e78da2f0-0327-49e3-a381-c6a15d63352b",
+        "srcIsBlob": true,
+        "srcMatchesWorkerUrl": false,
+        "holderExists": true,
+        "holderSourceLength": 1060966,
+        "fakeWorkerFallback": false
+      },
+      "batch": {
+        "modeActive": true,
+        "pageCount": 10,
+        "firstPage": {
+          "w": 1190,
+          "h": 1684,
+          "thumbs": 10
+        },
+        "canonical": {
+          "x": 0.47,
+          "y": 0.895,
+          "w": 0.53,
+          "h": 0.075
+        },
+        "canonicalCount": 1,
+        "run": {
+          "pages": 10,
+          "ms": 2754,
+          "ok": 10
+        },
+        "gateBeforeConfirm": {
+          "confirmed": false,
+          "hasResult": true,
+          "exportDisplay": "none",
+          "confirmDisplay": "flex"
+        },
+        "confirmed": true,
+        "gateAfterConfirm": {
+          "confirmed": true,
+          "hasResult": true,
+          "exportDisplay": "flex",
+          "confirmDisplay": "none"
+        }
+      },
+      "pdf": {
+        "base64Length": 308356,
+        "header": "%PDF-1.7",
+        "hasPdfHeader": true,
+        "sizeBytes": 231265,
+        "sizeReasonable": true,
+        "pageCountRegex": 0,
+        "pageCountRegexNote": "pdf-lib 默认启用对象流，原始字节中 /Type /Page 不可见；页数以 pdf.js 解析结果为准",
+        "pageCountPdfjs": 10,
+        "pageSizePt": {
+          "w": 428,
+          "h": 606
+        },
+        "pdfjsError": null,
+        "valid": true
+      },
+      "consoleErrors": [],
+      "consoleWarnings": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "blockedExternalRequests": [],
+      "issues": [],
+      "status": "PASS",
+      "openDiagnostics": {
+        "consoleErrors": [],
+        "pageErrors": [],
+        "failedRequests": []
+      },
+      "realFailedRequests": []
+    },
+    {
+      "id": "edge_http",
+      "browser": "Edge",
+      "browserExe": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+      "protocol": "http",
+      "url": "http://127.0.0.1:64584/index.html",
+      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-edge_http-Tg6Tz6",
+      "phase": "done",
+      "timing": {
+        "openWallMs": 375,
+        "loadEventMs": 352,
+        "domContentLoadedMs": 350,
+        "responseEndMs": 50,
+        "jxbReadyPageMs": 353,
+        "paints": [],
+        "pdfjsVersion": "2.16.105",
+        "jszip": "function",
+        "pdflib": "object",
+        "pdfSplitWallMs": 1110,
+        "batchRunWallMs": 3617,
+        "pdfBase64WallMs": 1984
+      },
+      "worker": {
+        "created": true,
+        "calls": [
+          {
+            "url": "blob:http://127.0.0.1:64584/4c451bbc-33e7-4ac7-adaa-06cba6b790af",
+            "atMs": 548
+          }
+        ],
+        "src": "blob:http://127.0.0.1:64584/4c451bbc-33e7-4ac7-adaa-06cba6b790af",
+        "srcIsBlob": true,
+        "srcMatchesWorkerUrl": true,
+        "holderExists": true,
+        "holderSourceLength": 1060966,
+        "fakeWorkerFallback": false
+      },
+      "batch": {
+        "modeActive": true,
+        "pageCount": 10,
+        "firstPage": {
+          "w": 1190,
+          "h": 1684,
+          "thumbs": 10
+        },
+        "canonical": {
+          "x": 0.47,
+          "y": 0.895,
+          "w": 0.53,
+          "h": 0.075
+        },
+        "canonicalCount": 1,
+        "run": {
+          "pages": 10,
+          "ms": 3594,
+          "ok": 10
+        },
+        "gateBeforeConfirm": {
+          "confirmed": false,
+          "hasResult": true,
+          "exportDisplay": "none",
+          "confirmDisplay": "flex"
+        },
+        "confirmed": true,
+        "gateAfterConfirm": {
+          "confirmed": true,
+          "hasResult": true,
+          "exportDisplay": "flex",
+          "confirmDisplay": "none"
+        }
+      },
+      "pdf": {
+        "base64Length": 308356,
+        "header": "%PDF-1.7",
+        "hasPdfHeader": true,
+        "sizeBytes": 231265,
+        "sizeReasonable": true,
+        "pageCountRegex": 0,
+        "pageCountRegexNote": "pdf-lib 默认启用对象流，原始字节中 /Type /Page 不可见；页数以 pdf.js 解析结果为准",
+        "pageCountPdfjs": 10,
+        "pageSizePt": {
+          "w": 428,
+          "h": 606
+        },
+        "pdfjsError": null,
+        "valid": true
+      },
+      "consoleErrors": [],
+      "consoleWarnings": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "blockedExternalRequests": [],
+      "issues": [],
+      "status": "PASS",
+      "openDiagnostics": {
+        "consoleErrors": [],
+        "pageErrors": [],
+        "failedRequests": []
+      },
+      "realFailedRequests": []
+    }
+  ],
+  "comparison": {
+    "metricsByBrowser": {
+      "loadEventMs": {
+        "Chrome": 399,
+        "Edge": 395
+      },
+      "jxbReadyPageMs": {
+        "Chrome": 392,
+        "Edge": 396
+      },
+      "pdfSplitWallMs": {
+        "Chrome": 1083,
+        "Edge": 1022
+      },
+      "batchRunWallMs": {
+        "Chrome": 2919,
+        "Edge": 3196
+      },
+      "pdfBase64WallMs": {
+        "Chrome": 1677,
+        "Edge": 1837
+      },
+      "openWallMs": {
+        "Chrome": 430,
+        "Edge": 421
+      }
+    },
+    "metricsByProtocol": {
+      "loadEventMs": {
+        "file": 430,
+        "http": 365
+      },
+      "jxbReadyPageMs": {
+        "file": 427,
+        "http": 361
+      },
+      "pdfSplitWallMs": {
+        "file": 1035,
+        "http": 1070
+      },
+      "batchRunWallMs": {
+        "file": 2779,
+        "http": 3336
+      },
+      "pdfBase64WallMs": {
+        "file": 1657,
+        "http": 1857
+      },
+      "openWallMs": {
+        "file": 458,
+        "http": 393
+      }
+    },
+    "browserDiff": {
+      "loadEventMs": -4,
+      "jxbReadyPageMs": 4,
+      "batchRunWallMs": 277,
+      "note": "正值表示 Edge 比 Chrome 慢"
+    },
+    "protocolDiff": {
+      "loadEventMs": -65,
+      "jxbReadyPageMs": -66,
+      "note": "正值表示 http 比 file 慢"
+    },
+    "workerNotes": {
+      "file": [
+        {
+          "id": "chrome_file",
+          "srcMatchesWorkerUrl": false,
+          "created": true
+        },
+        {
+          "id": "edge_file",
+          "srcMatchesWorkerUrl": false,
+          "created": true
+        }
+      ],
+      "http": [
+        {
+          "id": "chrome_http",
+          "srcMatchesWorkerUrl": true,
+          "created": true
+        },
+        {
+          "id": "edge_http",
+          "srcMatchesWorkerUrl": true,
+          "created": true
+        }
+      ],
+      "explanation": "file:// 页面 origin=null，pdf.js 会把内联 blob worker 再包一层 wrapper，导致 GlobalWorkerOptions.workerSrc 与真正 new Worker 的 URL 不同；两种协议下均成功创建 worker，未见 fake worker 回退。"
+    },
+    "coverage": {
+      "chrome": [
+        {
+          "id": "chrome_file",
+          "status": "PASS"
+        },
+        {
+          "id": "chrome_http",
+          "status": "PASS"
+        }
+      ],
+      "edge": [
+        {
+          "id": "edge_file",
+          "status": "PASS"
+        },
+        {
+          "id": "edge_http",
+          "status": "PASS"
+        }
+      ],
+      "file": [
+        {
+          "id": "chrome_file",
+          "status": "PASS"
+        },
+        {
+          "id": "edge_file",
+          "status": "PASS"
+        }
+      ],
+      "http": [
+        {
+          "id": "chrome_http",
+          "status": "PASS"
+        },
+        {
+          "id": "edge_http",
+          "status": "PASS"
+        }
+      ]
+    },
+    "anomalies": []
+  },
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0,
+    "allWorkerCreated": true,
+    "allPdfValid": true,
+    "totalAnomalies": 0,
+    "verdict": "PASS"
+  }
+}

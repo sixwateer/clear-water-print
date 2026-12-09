@@ -25,7 +25,7 @@
 
   function el(id) { return document.getElementById(id); }
 
-  function set(state, msg) {
+  function set(state, msg, opts) {
     ST.state = state;
     var bar = el('stateBar');
     if (bar) bar.className = 'state-bar s-' + state;
@@ -33,10 +33,12 @@
     if (t) t.textContent = msg || TEXT[state] || '';
 
     var dl = el('btnDownload'), cf = el('btnConfirm'), hint = el('dlHint');
-    if (dl) dl.disabled = state !== 'done';
+    var lockDownload = !!(opts && opts.lockDownload);
+    if (dl) dl.disabled = state !== 'done' || lockDownload;
     if (cf) cf.style.display = state === 'preview' ? 'inline-flex' : 'none';
     if (hint) {
       if (state === 'preview') hint.textContent = '请拖动白线对比；满意点「确认满意，启用下载」，不满意可重新修复';
+      else if (state === 'done' && lockDownload) hint.textContent = '批量结果已确认：请在下方选择位置保存 ZIP 或 PDF';
       else if (state === 'done') hint.textContent = '已启用下载：点「下载修复结果」保存到本机，不会自动下载';
       else hint.textContent = '';
     }

@@ -8,6 +8,10 @@
    重复纹理，从水印框附近寻找"纹理相似 + 边界颜色接近"的源块，做多频带羽化
    融合，替代 Telea/NS 在纹理背景上留下的平直暗块，显著减少违和感。
 3. 保留原 Telea/NS 路径：纯色/渐变背景仍用其做无痕扩散，速度最快。
+4. 浅色淡水印 ``framework="faint"``：白纸/浅底上的平台角标、AI 生成标识、
+   半透明浅灰水印。先用局部纸面基线识别「浅灰带」像素，只把这些像素拉回
+   纸面颜色，深色手写/印刷笔画及其抗锯齿边缘原样保留——解决整框填充会
+   抹掉正文、笔画级检测又会误删笔画的矛盾。
 
 算法：纹理模式 = Telea 保底 + 候选源块搜索（颜色差 × 梯度结构差评分）+ 距离场羽化。
 画质增强：可选的非锐化掩膜（Unsharp Mask）提升局部清晰度。
@@ -182,6 +186,115 @@ class OpenCVEngine(BaseEngine):
         out[y1:y2, x1:x2] = np.clip(mean, 0, 255).astype(bgr.dtype)
         return out
 
+    # ---------------- 浅色淡水印识别（framework=faint：先识别，再计算，最后去除） ----------------
+    @staticmethod
+    def detect_faint_watermark(image: Image.Image, rect: dict) -> dict:
+        """识别白纸/浅底上的浅灰半透明水印，输出可量化诊断指标。
+
+        依据：局部纸面基线（21x21 邻域最亮值）与像素暗度差 ``d``。
+        浅灰水印落在 ``d ∈ [3, 55]``，深色笔画 ``gray < 150`` 被硬保护。
+        识别口径与 ``_faint_watermark_remove`` 的处理口径严格一致，保证
+        「先识别 → 再计算 → 最后去除」是同一套判据。额外报告 ``overlap_ratio``：
+        紧贴笔画 2px 邻域内的浅灰像素占比，用于说明水印与笔画物理重叠时
+        算法的能力边界（这部分像素无法与笔画抗锯齿无损区分）。
+        只读、不改图像，也不改变 ``detect_content`` 既有语义。
+        """
+        bgr = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
+        h, w = bgr.shape[:2]
+        x1 = max(0, int(rect.get("x", 0)))
+        y1 = max(0, int(rect.get("y", 0)))
+        x2 = min(w, int(rect.get("x", 0) + rect.get("w", 0)))
+        y2 = min(h, int(rect.get("y", 0) + rect.get("h", 0)))
+        if x2 <= x1 or y2 <= y1:
+            return {"has_faint": False, "faint_ratio": 0.0, "stroke_ratio": 0.0,
+                    "overlap_ratio": 0.0, "bg_level": 255.0,
+                    "darkness_range": [3, 55], "suggest_framework": "faint"}
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        bg = cv2.dilate(gray, cv2.getStructuringElement(cv2.MORPH_RECT, (21, 21)))
+        d = bg.astype(np.float32) - gray.astype(np.float32)
+        strong = gray < 150
+        near = cv2.dilate(strong.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+        box = np.zeros((h, w), bool)
+        box[y1:y2, x1:x2] = True
+        faint = (d >= 3) & (d <= 55) & (~strong) & box
+        area = max(1, int(box.sum()))
+        faint_ratio = float(faint.sum()) / area
+        stroke_ratio = float((strong[y1:y2, x1:x2] > 0).mean())
+        overlap_ratio = float(((d >= 3) & (d <= 55) & near & (~strong) & box).sum()) / area
+        return {
+            "has_faint": bool(faint_ratio > 0.01 and stroke_ratio > 0.002),
+            "faint_ratio": round(faint_ratio, 4),
+            "stroke_ratio": round(stroke_ratio, 4),
+            "overlap_ratio": round(overlap_ratio, 4),
+            "bg_level": round(float(np.median(bg[y1:y2, x1:x2])), 1),
+            "darkness_range": [3, 55],
+            "suggest_framework": "faint",
+        }
+
+    # ---------------- 浅色淡水印去除（framework=faint） ----------------
+    @staticmethod
+    def _faint_watermark_remove(bgr: np.ndarray, rects: list[dict]) -> tuple[np.ndarray, dict]:
+        """只重建浅灰带像素，完整保留深色笔画与纸面纹理。
+
+        局部纸面基线（灰度/逐通道 21x21 邻域最亮值）→ 暗度差 d →
+        只硬保护真实笔画核心（gray<150，不外扩）→ d∈[3,55] 按
+        ``base × taper`` 软权重把像素拉回纸面基线：
+
+        * ``base = clip((d-3)/8, 0, 1)``：越暗权重越高；
+        * ``taper``：d≤35 全权重，35~55 线性衰减到 0，d>55 不动，
+          避免把笔画抗锯齿边缘误提亮导致笔画发虚。
+
+        早期版本把笔画核心外扩 5x5 做硬保护，实测会误挡 2882 个浅灰
+        水印像素（含胶囊描边与底部平台字），残影成型；改为只保护核心 +
+        暗度分段后，同图残影 2882→1467，笔画像素逐字节不变。
+        写回严格限制在 rects 内，框外逐字节不变。
+        """
+        h, w = bgr.shape[:2]
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        k = cv2.getStructuringElement(cv2.MORPH_RECT, (21, 21))
+        bg_gray = cv2.dilate(gray, k)
+        bg_ch = [cv2.dilate(bgr[:, :, c], k) for c in range(3)]
+        d = bg_gray.astype(np.float32) - gray.astype(np.float32)
+        strong = gray < 150
+        box = np.zeros((h, w), bool)
+        for r in rects:
+            x1 = max(0, int(r.get("x", 0)))
+            y1 = max(0, int(r.get("y", 0)))
+            x2 = min(w, int(r.get("x", 0) + r.get("w", 0)))
+            y2 = min(h, int(r.get("y", 0) + r.get("h", 0)))
+            if x2 > x1 and y2 > y1:
+                box[y1:y2, x1:x2] = True
+
+        d_lo, alpha_div = 3.0, 8.0
+        t_hi, soft_from = 55.0, 35.0
+        base = np.clip((d - d_lo) / alpha_div, 0.0, 1.0).astype(np.float32)
+        taper = np.where(
+            d <= soft_from, 1.0,
+            np.clip((t_hi - d) / (t_hi - soft_from), 0.0, 1.0),
+        ).astype(np.float32)
+        alpha = base * taper
+        alpha[(d < d_lo) | (d > t_hi) | strong | (~box)] = 0.0
+
+        out = bgr.astype(np.float32)
+        for c in range(3):
+            out[:, :, c] = bgr[:, :, c] * (1.0 - alpha) + bg_ch[c] * alpha
+        result = np.clip(np.rint(out), 0, 255).astype(bgr.dtype)
+
+        # 自查：输出中框内非笔画且仍偏灰 >=10 的像素数（残影估计）
+        g_out = cv2.cvtColor(result, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        residual = int(((255.0 - g_out >= 10) & (~strong) & box).sum())
+        info = {
+            "masked_pixels": int((alpha > 0).sum()),
+            "stroke_pixels": int((strong & box).sum()),
+            "bg_level": round(float(np.median(bg_gray[box])) if box.any() else 255.0, 1),
+            "darkness_range": [3, 55],
+            "taper": {"soft_from": 35, "hard_stop": 55},
+            "stroke_core_preserved": bool(
+                np.array_equal(result[strong & box], bgr[strong & box])),
+            "residual_estimate": residual,
+        }
+        return result, info
+
     # ---------------- 文字水印去除（framework=text，大学生打卡水印专用） ----------------
     @staticmethod
     def _text_watermark_remove(bgr: np.ndarray, rects: list[dict]) -> np.ndarray:
@@ -332,10 +445,11 @@ class OpenCVEngine(BaseEngine):
         method: ``auto``（默认，智能选择）/ ``texture``（纹理融合）/
         ``telea`` / ``ns``（经典扩散）。
 
-        framework: ``smart`` / ``texture`` / ``average`` / ``text``。
+        framework: ``smart`` / ``texture`` / ``average`` / ``text`` / ``faint``。
         ``smart`` 走整框智能重建（渐变用 Coons、纯色/照片用 Telea），能去除
         半透明抗锯齿文字；``texture`` 走纹理融合；``average`` 走边缘平均色平铺；
-        ``text`` 为文字水印专用（白帽检测笔画+覆盖投影+NS修复，背景零损伤）。
+        ``text`` 为文字水印专用（白帽检测笔画+覆盖投影+NS修复，背景零损伤）；
+        ``faint`` 为浅色淡水印专用（平台角标/AI 标识，只重建浅灰带、保留深色笔画）。
         传 ``None`` 时保持旧 method 行为（兼容既有调用与测试）。
         """
         t0 = time.perf_counter()
@@ -370,14 +484,22 @@ class OpenCVEngine(BaseEngine):
 
         # framework 驱动：让所选框架真正决定算法。
         # smart 走整框智能重建；texture 走笔画级纹理融合；average 走边缘平均色平铺；
-        # text 为照片文字水印专用（背景零损伤）。framework=None 时保持旧行为。
-        if framework in ("smart", "texture", "average", "text") and rects:
+        # text 为照片文字水印专用；faint 为浅色淡水印专用（保深色笔画）。
+        # framework=None 时保持旧行为。
+        faint_detection = None
+        if framework in ("smart", "texture", "average", "text", "faint") and rects:
             actual_method = framework
             if framework == "smart":
                 detection = detection or self.detect_content(image, rects[0])
+            elif framework == "faint":
+                faint_detection = self.detect_faint_watermark(image, rects[0])
 
         texture_strategy = None
-        if actual_method == "text":
+        faint_info = None
+        if actual_method == "faint":
+            result_bgr, faint_info = self._faint_watermark_remove(bgr, rects)
+            used_flag = cv2.INPAINT_TELEA
+        elif actual_method == "text":
             result_bgr = self._text_watermark_remove(bgr, rects)
             used_flag = cv2.INPAINT_NS
         elif actual_method == "average":
@@ -433,6 +555,10 @@ class OpenCVEngine(BaseEngine):
         }
         if texture_strategy:
             meta["texture_strategy"] = texture_strategy
+        if faint_detection:
+            meta["faint_detection"] = faint_detection
+        if faint_info:
+            meta["faint"] = faint_info
         if detection:
             meta["detection"] = detection
         return EngineResult(

@@ -29,6 +29,7 @@
     tpl: [],                // 模板列表
     snap: null,             // 切到批量前的单图状态快照
     confirmed: false,       // 是否已确认预览（未确认不得导出）
+    exporting: false,       // 正在保存 ZIP/PDF，防止并发导出
     ms: 0
   };
 
@@ -77,6 +78,10 @@
 
   /* ---------------- pdf.js worker：Blob 内联 ---------------- */
   var workerReady = false;
+  var workerUrl = null;
+  window.addEventListener('pagehide', function () {
+    if (workerUrl) { try { URL.revokeObjectURL(workerUrl); } catch (e) { } workerUrl = null; }
+  });
   function initPdfWorker() {
     if (workerReady || !window.pdfjsLib) return;
     var holder = $('pdfWorkerSrc');   // 构建时把 worker 源码原样内联（不做 base64，省 30% 体积）
@@ -85,13 +90,20 @@
       var src = holder.textContent || '';
       if (!src) return;
       var blob = new Blob([src], { type: 'application/javascript' });
-      pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
+      workerUrl = URL.createObjectURL(blob);
+      pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
       workerReady = true;
     } catch (e) { console.warn('worker 内联失败，将退回主线程解析', e); }
   }
 
   /* ---------------- 拆页 ---------------- */
-  var MAX_SIDE = 2600;   // 单页最长边上限，防超大页爆内存
+  // 单页最长边上限：桌面维持 2600；移动端/低内存设备降到 1800，避免多页 PDF 常驻 dataURL 触发闪退。
+  var MAX_SIDE = (function () {
+    var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    var narrow = Math.min(window.innerWidth || 9999, window.innerHeight || 9999) < 700;
+    var lowMem = typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4;
+    return (coarse || narrow || lowMem) ? 1800 : 2600;
+  })();
   async function pdfToPages(buf, name) {
     initPdfWorker();
     var task = pdfjsLib.getDocument({ data: buf, isEvalSupported: false });
@@ -140,6 +152,20 @@
     c.width = c.height = 0;
   }
 
+  function isImageFile(f) {
+    if (/^image\//i.test(f && f.type || '')) return true;
+    return /\.(png|jpe?g|webp|gif|bmp)$/i.test(f && f.name || '');
+  }
+  function fileToArrayBuffer(f) {
+    if (f && typeof f.arrayBuffer === 'function') return f.arrayBuffer();
+    return new Promise(function (res, rej) {
+      var fr = new FileReader();
+      fr.onload = function () { res(fr.result); };
+      fr.onerror = function () { rej(fr.error || new Error('读取文件失败')); };
+      fr.readAsArrayBuffer(f);
+    });
+  }
+
   async function loadFiles(files) {
     var list = Array.prototype.slice.call(files || []);
     if (!list.length) return;
@@ -152,9 +178,9 @@
       for (var i = 0; i < list.length; i++) {
         var f = list[i];
         if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
-          var buf = await f.arrayBuffer();
+          var buf = await fileToArrayBuffer(f);
           await pdfToPages(new Uint8Array(buf), f.name.replace(/\.pdf$/i, ''));
-        } else if (f.type.indexOf('image/') === 0) {
+        } else if (isImageFile(f)) {
           await imageFileToPage(f);
         }
       }
@@ -468,6 +494,8 @@
 
   var bpDrag = false;
   function bpSlide(e) {
+    // 触摸拖动对比线时阻止页面滚动；鼠标事件不需要处理。
+    if (e && e.touches && e.cancelable) e.preventDefault();
     var box = $('bpBox'); if (!box) return;
     var r = box.getBoundingClientRect(); if (!r.width) return;
     var cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
@@ -484,9 +512,10 @@
     box.addEventListener('mousedown', function (e) { bpDrag = true; bpSlide(e); });
     window.addEventListener('mousemove', function (e) { if (bpDrag) bpSlide(e); });
     window.addEventListener('mouseup', function () { bpDrag = false; });
-    box.addEventListener('touchstart', function (e) { bpDrag = true; bpSlide(e); }, { passive: true });
-    window.addEventListener('touchmove', function (e) { if (bpDrag) bpSlide(e); }, { passive: true });
+    box.addEventListener('touchstart', function (e) { bpDrag = true; bpSlide(e); }, { passive: false });
+    window.addEventListener('touchmove', function (e) { if (bpDrag) bpSlide(e); }, { passive: false });
     window.addEventListener('touchend', function () { bpDrag = false; });
+    window.addEventListener('touchcancel', function () { bpDrag = false; });
 
     $('bpPrev').addEventListener('click', function () {
       if (B.cur > 0) showPage(B.cur - 1);
@@ -511,57 +540,156 @@
   }
 
   /* ---------------- 导出 ---------------- */
+  function exportName(ext) { return '净像_批量修复_' + stamp() + '.' + ext; }
+
+  function setExportButtonsDisabled(disabled) {
+    ['btnZip', 'btnPdf'].forEach(function (id) {
+      var el = $(id); if (el) el.disabled = !!disabled;
+    });
+  }
+
+  // 必须先取保存目标，再异步生成内容。showSaveFilePicker 需要瞬态用户激活，
+  // 不能等 ZIP/PDF 生成完再调用，否则用户激活已失效，会静默回退下载。
+  async function pickSaveTarget(name) {
+    if (!window.showSaveFilePicker) return { mode: 'download', reason: 'unsupported' };
+    try {
+      var ext = (name.split('.').pop() || '').toLowerCase();
+      var mime = ext === 'zip' ? 'application/zip'
+        : ext === 'pdf' ? 'application/pdf'
+        : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+        : ext === 'png' ? 'image/png'
+        : 'application/octet-stream';
+      var accept = {};
+      accept[mime] = ['.' + ext];
+      var handle = await window.showSaveFilePicker({
+        suggestedName: name,
+        types: [{ description: ext.toUpperCase() + ' 文件', accept: accept }]
+      });
+      return { mode: 'picker', handle: handle };
+    } catch (e) {
+      if (e && e.name === 'AbortError') return { mode: 'canceled' };
+      if (window.console && console.warn) console.warn('直接保存不可用，回退下载：', e && e.name, e && e.message);
+      return { mode: 'download', reason: (e && e.name) || 'error' };
+    }
+  }
+
+  function fallbackDownload(blob, name, reason) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+    if (window.toast) {
+      toast(reason === 'unsupported'
+        ? '当前浏览器不支持直接写入，已走普通下载；若被 Windows 拦截，请右键解除锁定'
+        : '直接写入不可用（' + reason + '），已回退普通下载；若被 Windows 拦截，请右键解除锁定');
+    }
+    return 'download';
+  }
+
+  async function writeSaveTarget(target, blob, name) {
+    if (target.mode === 'canceled') return 'canceled';
+    if (target.mode === 'download') return fallbackDownload(blob, name, target.reason);
+    try {
+      var writable = await target.handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return 'picker';
+    } catch (e) {
+      if (window.console && console.warn) console.warn('直接写入失败：', e && e.name, e && e.message);
+      if (window.toast) toast('写入文件失败：' + ((e && e.message) || e) + '；请重新导出或换一个保存位置');
+      return 'write-error';
+    }
+  }
+
   async function exportZip(silent) {
     if (!silent && !B.confirmed) throw new Error('请先预览并点「预览满意，启用导出」');
     if (!window.JSZip) throw new Error('JSZip 未加载');
     var list = B.pages.filter(function (p) { return p.resultPng || p.skipped; });
     if (!list.length) throw new Error('还没有可导出的页面');
-    var zip = new JSZip();
-    var ext = fmtMime() === 'image/jpeg' ? 'jpg' : 'png';
-    B.pages.forEach(function (p, i) {
-      var src = p.resultPng || p.png;   // 跳过页导出原图
-      if (!src) return;
-      zip.file(pad2(i + 1) + '.' + ext, dataURLToU8(src));
-    });
-    var blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
-    if (silent) return blob;
-    saveBlob(blob, '净像_批量修复_' + stamp() + '.zip');
-    return blob;
+    if (!silent && B.exporting) return null;
+
+    var name = exportName('zip');
+    var target = null;
+    if (!silent) {
+      B.exporting = true;
+      setExportButtonsDisabled(true);
+      target = await pickSaveTarget(name);   // 仍在点击同步阶段，保留用户激活
+      if (target.mode === 'canceled') {
+        B.exporting = false;
+        syncExportGate();
+        return null;
+      }
+    }
+
+    try {
+      var zip = new JSZip();
+      var ext = fmtMime() === 'image/jpeg' ? 'jpg' : 'png';
+      B.pages.forEach(function (p, i) {
+        var src = p.resultPng || p.png;   // 跳过页导出原图
+        if (!src) return;
+        zip.file(pad2(i + 1) + '.' + ext, dataURLToU8(src));
+      });
+      var blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+      if (silent) return blob;
+      await writeSaveTarget(target, blob, name);
+      return blob;
+    } finally {
+      if (!silent) {
+        B.exporting = false;
+        syncExportGate();
+      }
+    }
   }
 
   async function exportPdf(silent) {
     if (!silent && !B.confirmed) throw new Error('请先预览并点「预览满意，启用导出」');
     if (!window.PDFLib) throw new Error('pdf-lib 未加载');
     var dpi = +($('dpiSel') && $('dpiSel').value) || DPI_DEFAULT;
-    var doc = await PDFLib.PDFDocument.create();
-    for (var i = 0; i < B.pages.length; i++) {
-      var p = B.pages[i];
-      var src = p.resultPng || p.png;
-      if (!src) continue;
-      var u8 = dataURLToU8(src);
-      var img = (src.indexOf('data:image/jpeg') === 0) ? await doc.embedJpg(u8) : await doc.embedPng(u8);
-      var pw = p.w / dpi * 72, ph = p.h / dpi * 72;
-      var page = doc.addPage([pw, ph]);
-      page.drawImage(img, { x: 0, y: 0, width: pw, height: ph });
-      await tick();
+    if (!silent && B.exporting) return null;
+
+    var name = exportName('pdf');
+    var target = null;
+    if (!silent) {
+      B.exporting = true;
+      setExportButtonsDisabled(true);
+      target = await pickSaveTarget(name);   // 仍在点击同步阶段，保留用户激活
+      if (target.mode === 'canceled') {
+        B.exporting = false;
+        syncExportGate();
+        return null;
+      }
     }
-    var bytes = await doc.save();
-    var blob = new Blob([bytes], { type: 'application/pdf' });
-    if (silent) return blob;
-    saveBlob(blob, '净像_批量修复_' + stamp() + '.pdf');
-    return blob;
+
+    try {
+      var doc = await PDFLib.PDFDocument.create();
+      for (var i = 0; i < B.pages.length; i++) {
+        var p = B.pages[i];
+        var src = p.resultPng || p.png;
+        if (!src) continue;
+        var u8 = dataURLToU8(src);
+        var img = (src.indexOf('data:image/jpeg') === 0) ? await doc.embedJpg(u8) : await doc.embedPng(u8);
+        var pw = p.w / dpi * 72, ph = p.h / dpi * 72;
+        var page = doc.addPage([pw, ph]);
+        page.drawImage(img, { x: 0, y: 0, width: pw, height: ph });
+        await tick();
+      }
+      var bytes = await doc.save();
+      var blob = new Blob([bytes], { type: 'application/pdf' });
+      if (silent) return blob;
+      await writeSaveTarget(target, blob, name);
+      return blob;
+    } finally {
+      if (!silent) {
+        B.exporting = false;
+        syncExportGate();
+      }
+    }
   }
 
   function stamp() {
     var d = new Date();
     return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes());
-  }
-  function saveBlob(blob, name) {
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.appendChild(a); a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   }
 
   /* ---------------- 模板 ---------------- */
@@ -581,9 +709,14 @@
     if (!name) return;
     B.tpl.push({ name: name.slice(0, 20), rects: B.canonical.map(function (r) { return { x: r.x, y: r.y, w: r.w, h: r.h }; }) });
     if (B.tpl.length > 10) B.tpl = B.tpl.slice(-10);
-    localStorage.setItem(TPL_KEY, JSON.stringify(B.tpl));
+    try {
+      localStorage.setItem(TPL_KEY, JSON.stringify(B.tpl));
+      toast('已存为模板，下次可一键套用');
+    } catch (e) {
+      if (window.console && console.warn) console.warn('模板保存失败：', e && e.message);
+      toast('模板仅本次会话有效（浏览器禁用了本地存储）');
+    }
     renderTpl();
-    toast('已存为模板，下次可一键套用');
   }
   function applyTpl() {
     var i = +$('tplSel').value;
@@ -608,13 +741,15 @@
   // 导出闸门：结果生成后先只给“确认”按钮，确认后才出现 ZIP / PDF
   function syncExportGate() {
     var hasResult = B.pages.some(function (p) { return !!p.resultPng; });
+    var canExport = B.confirmed && hasResult && !B.exporting;
     var exp = $('batchExport'), cf = $('batchConfirm');
-    if (exp) exp.style.display = (B.confirmed && hasResult) ? 'flex' : 'none';
+    if (exp) exp.style.display = canExport || (B.confirmed && hasResult) ? 'flex' : 'none';
     if (cf) cf.style.display = (!B.confirmed && hasResult) ? 'flex' : 'none';
+    setExportButtonsDisabled(!canExport);
   }
 
   function resetBatch(silent) {
-    B.pages = []; B.cur = 0; B.canonical = []; B.cands = []; B.ms = 0; B.confirmed = false;
+    B.pages = []; B.cur = 0; B.canonical = []; B.cands = []; B.ms = 0; B.confirmed = false; B.exporting = false;
     baseImage = null; S.rects = [];
     stage.width = stage.height = 0;
     $('editor').classList.remove('active');
@@ -624,6 +759,7 @@
     $('candRow').style.display = 'none';
     $('batchWork').style.display = 'none';
     $('batchExport').style.display = 'none';
+    setExportButtonsDisabled(true);
     $('batchMeta').textContent = '尚未选择文件';
     $('batchInput').value = '';
     setProgress(0, 1, '等待开始');
@@ -735,14 +871,24 @@
 
     $('btnBatchRun').addEventListener('click', runBatch);
     $('btnBatchConfirm').addEventListener('click', function () {
+      if (!B.pages.some(function (p) { return !!p.resultPng; })) { toast('还没有可导出的结果'); return; }
       B.confirmed = true;
       syncExportGate();
-      if (window.__JX_FLOW_SET) window.__JX_FLOW_SET('done');
-      toast('已启用导出：选择下载 ZIP 或合成 PDF');
+      // 批量确认不改变单图下载按钮状态，避免误下载上一张单图结果
+      if (window.__JX_FLOW_SET) {
+        window.__JX_FLOW_SET('done', '批量结果已确认，可导出 ZIP / PDF', { lockDownload: true });
+      }
+      toast('已启用导出：选择位置保存 ZIP 或 PDF');
     });
-    $('btnZip').addEventListener('click', function () { exportZip(false).catch(function (e) { toast('导出 ZIP 失败：' + e.message); }); });
-    $('btnPdf').addEventListener('click', function () { exportPdf(false).catch(function (e) { toast('导出 PDF 失败：' + e.message); }); });
-    $('btnBatchClear').addEventListener('click', function () { if (!B.busy) resetBatch(); });
+    $('btnZip').addEventListener('click', function () {
+      if (B.exporting) return;
+      exportZip(false).catch(function (e) { toast('导出 ZIP 失败：' + e.message); });
+    });
+    $('btnPdf').addEventListener('click', function () {
+      if (B.exporting) return;
+      exportPdf(false).catch(function (e) { toast('导出 PDF 失败：' + e.message); });
+    });
+    $('btnBatchClear').addEventListener('click', function () { if (!B.busy && !B.exporting) resetBatch(); });
     $('btnTplSave').addEventListener('click', saveTpl);
     $('btnTplApply').addEventListener('click', applyTpl);
     $('authCheck').addEventListener('change', updateRunBtn);
@@ -761,8 +907,9 @@
     // 顶部“下一页 / 处理下一张”在批量模式下改为清空当前批次
     var origReset = window.resetAll;
     window.resetAll = function () {
-      if (B.active) { resetBatch(); return; }
-      return origReset.apply(this, arguments);
+      if (!B.active) return origReset.apply(this, arguments);
+      if (B.busy || B.exporting) { toast('正在处理或导出，请稍候'); return; }
+      resetBatch();
     };
 
     // 在画布上叠加候选框虚线（不改动原有绘制，只在其后追加）

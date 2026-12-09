@@ -65,13 +65,15 @@ def _encode_png(image: Image.Image) -> bytes:
 # 提示词意图解析：规则与小程序 utils/prompt.js 保持一致
 # ============================================================
 PROMPT_RULES = [
+    (re.compile(r"AI标识|AI生成标识|平台水印|小红书|浅色水印|淡水印|半透明水印|浅灰|角标|平台角标"), "浅色淡水印（保留正文笔画）", "faint"),
     (re.compile(r"水印相机|打卡|时间戳|日期水印|地点水印|时间水印|拍照水印"), "文字水印笔画", "text"),
     (re.compile(r"纹理|衣物|衣服|衣料|布料|条纹|木纹|草地|毛发|织物|褶皱"), "衣物/背景纹理", "texture"),
     (re.compile(r"渐变|纯色|单色|天空|白墙|干净背景"), "周围背景渐变", "smart"),
     (re.compile(r"背景|墙面|地面|周围"), "周围背景", "smart"),
     (re.compile(r"快速|平均|取色|小面积|纯色块"), "边缘平均色", "average"),
 ]
-FRAMEWORK_LABEL = {"smart": "智能扩散", "texture": "纹理重建", "average": "快速填充", "text": "文字水印"}
+FRAMEWORK_LABEL = {"smart": "智能扩散", "texture": "纹理重建", "average": "快速填充",
+                   "text": "文字水印", "faint": "浅色淡水印"}
 _PROMPT_TARGET_PATTERNS = [
     re.compile(r"(?:框住|框选|圈住|选中)的?([^，,。；;（）()]{1,24})"),
     re.compile(r"(?:要去掉|要去除|要擦除|去掉|去除)的?([^，,。；;（）()]{1,24})"),
@@ -346,7 +348,7 @@ async def _build_context(
 ) -> tuple[ProcessContext | None, JSONResponse | None]:
     """从请求参数构建处理上下文。
 
-    framework 在此处按提示词解析为实际算法（smart|texture|average）后注入 ctx，
+    framework 在此处按提示词解析为实际算法（smart|texture|average|text|faint）后注入 ctx，
     确保修复引擎真正按所选框架工作，而不是退化到默认 auto 路径。
     """
     image = None
@@ -398,7 +400,7 @@ async def process_fusion(
     authorized: bool = Form(False, description="是否确认有权处理"),
     prefer_engine: str = Form("auto", description="auto | source | alpha | ai | opencv"),
     strict_quality: bool = Form(False),
-    framework: str = Form("smart", description="smart | texture | average | prompt"),
+    framework: str = Form("smart", description="smart | texture | average | text | faint | prompt"),
     prompt: str = Form("", description="提示词：描述框住的目标与补全依据"),
     strict_box: bool = Form(True, description="仅把框内修复像素写回原图，框外保持不变"),
     effect: str = Form("inpaint", description="inpaint | contour（兼容旧值 sketch）"),
@@ -423,11 +425,13 @@ async def process_fusion(
             return JSONResponse({"error": "轮廓去除需提供 polygon 闭合轮廓"}, status_code=400)
         if ctx.image is None:
             return JSONResponse({"error": "轮廓去除需上传原图"}, status_code=400)
-        # 解析修复框架（与 inpaint 模式一致：smart/average/texture，prompt 按提示词推断）
+        # 解析修复框架（与 inpaint 模式一致：smart/texture/average/text/faint，
+        # prompt 按提示词推断）；轮廓内核仅实现三模式，text/faint 按 smart 兜底。
         fw_used, fw_info = resolve_framework(framework, prompt)
+        line_mode = fw_used if fw_used in ("smart", "average", "texture") else "smart"
         t0 = time.time()
         try:
-            restored = polygon_inpaint(ctx.image, polys, mode=fw_used,
+            restored = polygon_inpaint(ctx.image, polys, mode=line_mode,
                                        iters=CONFIG_ITERS.get(strength, 320))
         except Exception as e:
             return JSONResponse({"error": f"线条去除失败: {e}"}, status_code=500)

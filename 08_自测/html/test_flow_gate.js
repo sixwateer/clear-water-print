@@ -199,6 +199,42 @@ function ok(name, cond, msg) {
   }));
   ok('批量确认后出现导出按钮', bDone.exportShown && bDone.state === 'done', JSON.stringify(bDone));
 
+  // 直接保存路径：模拟浏览器选择保存位置，证明导出不再经过 <a download>
+  await page.evaluate(() => {
+    window.__pickerCalls = 0;
+    window.__pickedSize = 0;
+    window.__pickedName = '';
+    window.__pickerActivation = null;
+    window.__dlCountBeforeSave = window.__dlCount;
+    window.showSaveFilePicker = async function (opts) {
+      window.__pickerCalls++;
+      window.__pickerActivation = navigator.userActivation ? navigator.userActivation.isActive : null;
+      window.__pickedName = opts && opts.suggestedName ? opts.suggestedName : '';
+      return {
+        createWritable: async function () {
+          return {
+            write: async function (blob) { window.__pickedSize = blob.size; },
+            close: async function () {}
+          };
+        }
+      };
+    };
+  });
+  await page.click('#btnZip');
+  await page.waitForFunction('window.__pickedSize > 0', { timeout: 30000 });
+  const directSave = await page.evaluate(() => ({
+    pickerCalls: window.__pickerCalls,
+    pickedName: window.__pickedName,
+    pickedSize: window.__pickedSize,
+    pickerActivation: window.__pickerActivation,
+    extraDownloads: window.__dlCount - window.__dlCountBeforeSave
+  }));
+  ok('ZIP 导出走直接保存而非下载管理器',
+    directSave.pickerCalls === 1 && directSave.extraDownloads === 0 && /\.zip$/.test(directSave.pickedName),
+    JSON.stringify(directSave));
+  ok('保存对话框在用户激活有效期内调用', directSave.pickerActivation === true, JSON.stringify(directSave));
+  ok('直接写入的 ZIP 内容非空', directSave.pickedSize > 1000, String(directSave.pickedSize));
+
   /* ---------- 9. 预览卡片沿用了单图对比区的版式与交互 ---------- */
   const pv = await page.evaluate(() => {
     const sec = document.getElementById('bpSection');
