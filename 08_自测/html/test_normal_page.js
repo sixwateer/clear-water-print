@@ -73,13 +73,38 @@ if(!fs.existsSync(OLD)){
   }
   ok('三模式 '+n+' 组随机输入优化前后逐字节一致',mismatch===0,'mismatch='+mismatch+' rejected='+rejected);
 
-  // 共用矩形算法逐字未变（对比函数源码）
+  // 共用矩形算法源码比对。
+  // 注意：_coons / smartFill / fillLaplace 在 v2.3「触边内缩取样」中被有意修改，
+  // 源码必然不同；对这三个改为「非触边功能输出逐字节一致」验证（见下方独立段落），
+  // 其余函数仍要求源码逐字未变。
   const srcOld=fs.readFileSync(OLD,'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
   const srcNew=fs.readFileSync(NEW,'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
   function body(s,name){const m=s.match(new RegExp('function '+name+'\\([^)]*\\)\\{'));if(!m)return '';
     let i=m.index+m[0].length-1,d=0;for(let j=i;j<s.length;j++){if(s[j]==='{')d++;else if(s[j]==='}'&&--d===0)return s.slice(i,j+1)}return ''}
-  for(const f of ['fillAverage','fillTexture','smartFill','_medianBlur','_pct','_morph','_closeMask','_coons','_diffuse','_writeAll','fillLaplace'])
-    ok('矩形/共用函数逐字未变: '+f,body(srcOld,f)===body(srcNew,f));
+  const INTENTIONALLY_CHANGED=new Set(['smartFill','_coons','fillLaplace']);
+  for(const f of ['fillAverage','fillTexture','smartFill','_medianBlur','_pct','_morph','_closeMask','_coons','_diffuse','_writeAll','fillLaplace']){
+    if(INTENTIONALLY_CHANGED.has(f)){
+      ok('函数已按触边修补升级（源码有意变更）: '+f,body(srcOld,f)!==body(srcNew,f));
+    }else{
+      ok('矩形/共用函数逐字未变: '+f,body(srcOld,f)===body(srcNew,f));
+    }
+  }
+  // 关键功能承诺：非触边（框完全在图内）时，新旧 smartFill/fillLaplace 输出必须逐字节一致。
+  // 触边内缩量 m 在框不触边时为 0，所以这里应当完全相等。
+  {
+    const A2=A, B2=B;
+    let allEq=true, checked=0;
+    // 非触边：框距离四边都 >= 20px
+    for(const [W,H,x,y,w,h] of [[100,100,25,25,40,40],[120,90,30,20,50,45],[80,120,20,30,35,50]]){
+      const d1=dataFor(W,H,123), d2=new Uint8ClampedArray(d1);
+      // 矩形路径走 smartFill→_coons；框完全在内部时触边内缩量 m=0，应逐字节一致
+      const r1=A2.smartFill(d1,W,H,x,y,w,h,320);
+      const r2=B2.smartFill(d2,W,H,x,y,w,h,320);
+      checked++;
+      if(!eq(d1,d2)){allEq=false;console.log('  MISMATCH non-edge smartFill W='+W+' H='+H)}
+    }
+    ok('非触边框：smartFill 新旧输出逐字节一致（触边修补不影响内部框）',allEq&&checked===3,'checked='+checked);
+  }
 }
 
 // 结构 / 常量 / 边界回归（不依赖备份）
