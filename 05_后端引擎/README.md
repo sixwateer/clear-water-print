@@ -26,7 +26,7 @@
 | 选框交互（单选/拖拽/缩放） | `02_HTML版/*.html` 的画布交互区 | 两页统一：只保留一个框、可拖动移动、8 向手柄缩放 |
 | 启动自检与依赖 | `python server.py --check` / `start.bat` | 自检打印解释器、依赖版本、引擎状态、8000 端口占用；`start.bat` 自动跳过微软商店占位符 Python |
 | 输入校验 / 异常处理 | `api_v2.py::_parse_rects`、`process_fusion` | 非法 rects 统一返回 400；处理异常兜底 500 且任务状态正确落库；任务存储有上限 |
-| 修复框架 / 提示词 | `api_v2.py::parse_prompt`、`resolve_framework` | `framework=prompt` 时按提示词解析结果自动选 smart/texture/average，规则与小程序 `utils/prompt.js` 一致 |
+| 修复框架 / 提示词 | `api_v2.py::parse_prompt`、`resolve_framework` | `framework` 支持 `smart` / `texture` / `average` / `text`（文字水印）/ `faint`（浅色淡水印）/ `prompt`（按提示词自动选），规则与小程序 `utils/prompt.js` 一致 |
 | 严格框内约束 | `api_v2.py::compose_strict` | 默认把原图框外像素贴回结果图，保证「仅框选区域被修改」，source_url 场景无原图时跳过 |
 | 轮廓去除还原 | `api_v2.py::parse_polygons`、`polygon_inpaint` | `effect=contour` 时按闭合轮廓做 OpenCV TELEA 去除，用周边衣服/背景色还原；响应头 `X-Effect-Used` |
 

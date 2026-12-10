@@ -24,7 +24,7 @@
 
 | 版本 | 位置 | 适合谁 | 是否需要安装 |
 |---|---|---|---|
-| **HTML 普通版** ⭐ | `02_HTML版/净像去水印_普通版_双击即用.html` | 普通用户、只想快速去水印；也支持 PDF 多页批量 | 无需安装，双击即用 |
+| **HTML 普通版** ⭐ | `02_HTML版/净像去水印_普通版_双击即用.html` | 普通用户、只想快速去水印；支持 PDF 多页批量 + 可选 LaMa AI 修复 | 无需安装，双击即用 |
 | **HTML 进阶版** | `02_HTML版/原始原型_对接后端版.html` | 追求更好效果、愿意启动后端 | 需启动本地后端 |
 | **Skill 版** | `03_Skill版/watermark-remover/` | 想在 WorkBuddy 对话里直接处理图片 | 安装 `.skill` 包 |
 | **小程序版** | `04_小程序版/` | 想在手机/微信里用 | 微信开发者工具 |
@@ -91,9 +91,12 @@ D:\去水印\
 │   ├── html\                        HTML 普通版自测套件
 │   │   ├── prepare.py               把真实测试图转成 _tmp/wood.bin
 │   │   ├── run.js                   18 项断言（6 场景 × 3 模式）
-│   │   ├── compare.py / make_e2e.py 生成对比图与浏览器端到端测试页
 │   │   ├── test_batch_e2e.js        批量模式端到端验收（31 项，真实 Chrome）
-│   │   ├── batch_visual.js          生成批量模式界面截图与前后对比图
+│   │   ├── test_flow_gate.js        预览确认闸门（35 项）
+│   │   ├── test_download_flow.js    下载链路（7 项：直接保存/取消/回退/完整性）
+│   │   ├── test_browser_compat.js   跨浏览器 PDF 模式（4 项）
+│   │   ├── test_mobile_compat.js    移动端兼容（4 项）
+│   │   ├── test_lama_gate.js        LaMa 前端引擎闸门（10 项）
 │   │   ├── ISSUES.md                自测发现的问题清单与修复记录
 │   │   └── report.json              每项指标的机器可读结果
 │   └── fixtures\make_test_pdf.py    生成 10 页测试 PDF（纯标准库，无依赖）
@@ -125,20 +128,31 @@ python server.py
 
 | 目标 | 方式 | 结果 |
 |---|---|---|
-| HTML 普通版算法 | `node run.js`（从交付 HTML 抽取真实函数在 Node 执行） | **17/18**（1 项“贴左上角”色差超阈值，v1.0 基准同样存在，非本次引入） |
+| HTML 普通版算法 | `node run.js`（从交付 HTML 抽取真实函数在 Node 执行） | **18/18**（贴左上角 smart 均色差 72.0 → 18.1，触边内缩取样修复） |
 | HTML 普通版算法等价 | `node test_normal_page.js`（与优化前备份逐字节比对） | **22/22** 通过 |
 | HTML 普通版页面 | 无头浏览器跑完整流程（含三框/闭合轮廓去除还原） | **17/17** 端到端通过 |
 | **PDF 多页批量** | `node test_batch_e2e.js`（真实 Chrome：拆页→同步框选→跳过→修复→ZIP/PDF） | **31/31** 通过 |
-| **预览确认闸门** | `node test_flow_gate.js`（状态提示/确认前禁用/无自动下载/图标替换/批量预览卡片） | **32/32** 通过 |
+| **预览确认闸门** | `node test_flow_gate.js`（状态提示/确认前禁用/无自动下载/图标替换/批量预览卡片） | **35/35** 通过 |
+| **下载链路** | `node test_download_flow.js`（直接保存/取消/回退/完整性/用户激活） | **7/7** 通过 |
+| **跨浏览器 PDF 模式** | `node test_browser_compat.js`（Chrome/Edge × file/http，worker 真创建） | **4/4** 通过 |
+| **移动端兼容** | `node test_mobile_compat.js`（390px 触摸/空 MIME/FileReader/内存降档） | **4/4** 通过 |
+| **LaMa 前端闸门** | `node test_lama_gate.js`（能力探测/降级回退/未加载拒绝） | **10/10** 通过 |
 | 小程序版 | `node tests/test_new_features.js`（框架/提示词/手势/严格框内） | **11/11** 通过 |
 | 小程序线条去除 | `node tests/test_line_inpaint.js` | **13/13** 通过 |
-| 后端核心流程 | `python tests/test_orchestrator.py` | **11/11** 通过 |
-| 后端边界与异常 | `python tests/test_api_robustness.py` | **19/19** 通过 |
-| 后端框架与严格框内 | `python tests/test_framework_strict.py`（跨端一致性 + 轮廓去除 + 逐像素） | **16/16** 通过 |
+| 后端全部 | `python tests/*.py`（编排/边界/框架/轮廓/淡水印/LaMa） | **78/78** 通过 |
 | HTML 后端版页面 | `node 08_自测/html/test_backend_page.js`（真实脚本沙箱） | **18/18** 通过 |
 | HTML 后端版对齐 | `node 08_自测/html/test_backend_align.js` | **14/14** 通过 |
 
-关键性能与质量指标：超大框 1582ms → **40ms**（多尺度扩散）；贴边场景边界色差 44.9 → **6.9**（镜像采样）；水印残影率修复后降至 **0**。
+关键性能与质量指标：超大框 1582ms → **40ms**（多尺度扩散）；贴边场景边界色差 44.9 → **6.9**（镜像采样）；贴左上角 smart 色差 72.0 → **18.1**（触边内缩）；水印残影率修复后降至 **0**。
+
+### 修复框架（HTML 普通版 / 后端 / 小程序一致）
+
+`智能扩散 smart`（默认，纯色/渐变背景整框重建）、`纹理重建 texture`（衣物/木纹等重复纹理）、
+`快速填充 average`（纯色浅底最快）、`文字水印 text`（打卡时间/地点等文字，保留背景）、
+`浅色淡水印 faint`（平台角标/AI 生成标识等浅灰半透明水印，保笔画，后端专用）。
+另有可选 **LaMa 深度学习引擎**（网页版「AI 修复」/后端 `engine=lama`）：复杂背景、
+大水印效果显著更好，模型首次需联网下载（62MB int8 / 107MB fp16），缓存在浏览器 IndexedDB，
+失败自动回退 smart；移动端隐藏入口。
 
 每个版本具体改了什么、为什么改，见 [CHANGELOG.md](CHANGELOG.md)。
 

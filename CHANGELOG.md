@@ -4,6 +4,76 @@
 
 ---
 
+## v2.4 · 2026-12-10 — LaMa 深度学习修复引擎（前端 + 后端）+ 浅色淡水印框架
+
+### 后端新增「浅色淡水印」框架（`framework=faint`）
+
+- 针对小红书「AI 生成」角标、平台半透明浅灰水印：先识别（局部纸面基线暗度差）→
+  暗度分段计算软权重 → 只重建浅灰带像素，**深色笔画核心逐字节不变、框外零改动**。
+- 新增 `detect_faint_watermark` 诊断（faint_ratio / stroke_ratio / overlap_ratio），
+  识别与去除口径严格一致；`meta` 增加 `residual_estimate` 自查。
+- 参数定型：只保护真实笔画核心（不再外扩 5×5 硬保护）+ 暗度分段（≤35 全权重、
+  35~55 线性衰减、>55 不动）。真实小红书图：水印残影 2882→1467，笔画 4353 全保留，
+  五框架对比中 faint 是唯一兼顾「去水印 + 保笔画」的框架（残留 3032→16）。
+- `api_v2` 注册 `faint` 标签 / 提示词规则 / 表单说明；`line_inpaint._coons` 移植
+  HTML 版触边内缩取样（非触边逐字节不变）。
+- 新增 `tests/test_faint_watermark.py` 15 项合成夹具测试（不依赖私人图片）。
+
+### LaMa 深度学习引擎（可选 HQ 修复）
+
+- **后端** `engines/lama_engine.py`：笔画级 mask + 分 ROI 推理 + 仅写回 mask +
+  `LAMA_MODEL` 换模型扩展点 + 优雅降级（未装 torch 时 `available=False` 自动回退）。
+- **前端** `02_HTML版/batch_build/lama_engine.js`（新增约 628 行）：LaMa ONNX 引擎，
+  int8 62MB + fp16 107MB 双档，onnxruntime-web 动态加载，WebGPU 优先 + WASM 兜底 +
+  Web Worker + IndexedDB 缓存 + 512 tiling（32px overlap + feather blend）+
+  engine registry 换模型扩展点。
+- 定位为**默认关闭的可选增强**：普通算法不变，点「AI 修复」才下载模型，
+  失败回退 smart；移动端（QQ/微信 WebView）隐藏入口。
+- 独立检测抓到并修复 2 个阻断 bug（拼图引用未定义变量 → AI 修复永远出不了结果；
+  worker 结果类型未转 → 静默全黑）+ 2 个严重问题（整框 mask 改笔画级 mask 保护前景；
+  available() 门槛堵死 WASM）。
+- 新增 `tests/test_lama_engine.py` 6 项、`test_lama_gate.js` 10 项、tiling 单测 21 项。
+
+### 回归
+
+后端 **78/78**；HTML 算法 **18/18**、闸门 **35/35**、批量 **31/31**、下载 **7/7**、
+跨浏览器 **4/4**、移动端 **4/4**、lama 闸门 **10/10**。三份页面与 docs 哈希一致。
+
+---
+
+## v2.3 · 2026-12-09 — 触边算法修补 + 移动端兼容改造 + 下载链路加固
+
+### 触边算法修补（贴左上角等边界色差）
+
+- 新增构建期补丁 `02_HTML版/batch_build/patch_sources.py`：`build_batch.py` 在读入
+  只读基准后、CSS 注入前调用 `patch_algorithm(html)`。**权威基准 HTML 未被改写**，
+  补丁每次重建自动保留。
+- `_coons` 增加可选 `edge`：触边时四边从图像**内侧 inset 取样**（纯直接索引、无闭包、
+  无新增数组），非触边内缩量 `m=0` 与原逻辑逐字节一致；只在 `smartFill` 内两处传 `edge`，
+  `lineRemove` 两处保持原样；`fillLaplace` 边界环同样触边内缩。
+- 算法 **18/18**（原 17/18）：贴左上角 smart 均色差 **72.0 → 18.1**，非触边逐字节不变。
+
+### 移动端兼容（M1–M5 必须修项）
+
+- 单图下载改 Blob URL + 挂到 body + 60s revoke（原未挂载 `<a>` 移动端不落盘）。
+- 图片类型加扩展名兜底（旧 WebView 空 MIME 也收）；`File.arrayBuffer` 缺失用 `FileReader`。
+- 对比滑块 `touchmove` 阻止默认滚动、改 `passive:false`、补 `touchcancel`。
+- 窄屏/低配 `MAX_SIDE` 2600 → 1800；补 worker Blob URL 生命周期处理。
+
+### 下载链路加固（用户激活失效 → Windows 拦截）
+
+- 原实现在异步生成 ZIP/PDF Blob **之后**才调 `showSaveFilePicker`，多页 PDF 多次 `await`
+  后用户激活可能失效（实测约 5s 窗口），抛 `SecurityError` 被静默吞掉回退 `<a download>`
+  → 重新产生 Windows 网络来源标记。
+- 改为**点击时先取保存句柄、再异步生成、最后写入**，保留激活；实测点击→picker 仅 0–1ms。
+- 新增导出并发锁、区分取消/策略拒绝/写入失败/不支持 API 的提示、回退 URL 60s、模板写入容错。
+
+### 回归
+
+算法 18/18、闸门 35/35、批量 31/31、下载 7/7、跨浏览器 4/4、移动端 4/4；非触边逐字节一致。
+
+---
+
 ## v2.2 · 2026-12-08 — 批量预览区改为与单图一致的对比卡片
 
 把批量模式的结果预览从"只能看画布"改成与单图模式同一套卡片，观感与交互保持一致。
