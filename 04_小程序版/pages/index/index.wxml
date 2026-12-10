@@ -2,7 +2,7 @@
   <view class="hero">
     <view class="hero-top">
       <text class="brand">净像 · 图片修复</text>
-      <view class="nav-next" wx:if="{{hasImage}}" bindtap="nextPage">下一页 ›</view>
+      <view class="nav-next" wx:if="{{hasImage && !batchMode}}" bindtap="nextPage">下一页 ›</view>
     </view>
     <text class="subtitle">框住或圈住要去掉的目标，其余区域按背景与纹理补全。图片只在本机处理，不上传。</text>
   </view>
@@ -13,6 +13,7 @@
     <text class="upload-title">选择一张图片</text>
     <text class="upload-desc">支持相册或拍照 · JPG / PNG</text>
     <button class="btn-primary" bindtap="chooseImage">选择图片</button>
+    <button class="btn-ghost" bindtap="chooseBatch">批量处理多张图片</button>
     <view class="scene-block">
       <text class="scene-title">或按场景快速开始</text>
       <view class="scene-row">
@@ -71,13 +72,42 @@
       </view>
     </view>
 
-    <!-- 处理结果操作 -->
-    <view class="card" wx:if="{{processed}}">
+    <!-- 批量：缩略图条 + 翻页 + 跳过 -->
+    <view class="card batch-card" wx:if="{{batchMode}}">
+      <view class="batch-pager">
+        <view class="batch-nav-btn" bindtap="batchPrev">‹ 上一张</view>
+        <text class="batch-page">第 {{batchIndex + 1}} / {{batchImages.length}} 张</text>
+        <view class="batch-nav-btn" bindtap="batchNext">下一张 ›</view>
+      </view>
+      <scroll-view class="batch-thumbs" scroll-x>
+        <view class="batch-thumb {{batchIndex === index ? 'active' : ''}} {{item.skip ? 'skip' : ''}}"
+          wx:for="{{batchImages}}" wx:key="path"
+          data-index="{{index}}" bindtap="batchGoto">
+          <image class="batch-thumb-img" src="{{item.path}}" mode="aspectFill"></image>
+          <text class="batch-skip-tag" wx:if="{{item.skip}}">跳过</text>
+        </view>
+      </scroll-view>
+      <view class="batch-actions" wx:if="{{!processed}}">
+        <button class="btn-mini" size="mini" bindtap="batchToggleSkip">{{batchCurSkip ? '取消跳过' : '跳过此张'}}</button>
+      </view>
+    </view>
+
+    <!-- 处理结果操作（单图） -->
+    <view class="card" wx:if="{{processed && !batchMode}}">
       <text class="elapsed">{{elapsedText}}</text>
       <button class="btn-primary" bindtap="saveResult">保存到相册</button>
       <button class="btn-ghost" bindtap="saveCompare">保存前后对比图</button>
       <button class="btn-ghost" bindtap="nextImage">换下一张照片</button>
       <button class="btn-ghost" bindtap="reset">重新选图</button>
+    </view>
+
+    <!-- 处理结果操作（批量） -->
+    <view class="card" wx:if="{{processed && batchMode}}">
+      <text class="elapsed">{{batchProgress}}</text>
+      <button class="btn-primary" bindtap="saveBatchItem">保存当前张到相册</button>
+      <button class="btn-ghost" bindtap="saveBatchAll">保存全部到相册</button>
+      <button class="btn-ghost" bindtap="chooseBatch">重新批量选图</button>
+      <button class="btn-ghost" bindtap="resetBatch">退出批量模式</button>
     </view>
 
     <!-- 设置面板 -->
@@ -110,9 +140,13 @@
       </view>
       <view class="compliance">{{compliance}}</view>
 
-      <button class="btn-primary {{busy ? 'disabled' : ''}}" disabled="{{busy}}" bindtap="process">
+      <button class="btn-primary {{busy ? 'disabled' : ''}}" disabled="{{busy}}" wx:if="{{!batchMode}}" bindtap="process">
         {{busy ? '修复中…' : '开始修复'}}
       </button>
+      <button class="btn-primary {{batchBusy ? 'disabled' : ''}}" disabled="{{batchBusy}}" wx:if="{{batchMode}}" bindtap="processBatch">
+        {{batchBusy ? '批量修复中…' : '开始批量修复'}}
+      </button>
+      <view class="batch-progress" wx:if="{{batchMode && batchProgress}}">{{batchProgress}}</view>
     </view>
   </block>
 

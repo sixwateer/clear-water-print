@@ -75,6 +75,7 @@ Page({
     frameworks: [
       { key: 'smart', label: '智能扩散', tag: '推荐' },
       { key: 'text', label: '文字水印', tag: '打卡照片' },
+      { key: 'faint', label: '浅色淡水印', tag: '角标/AI标识' },
       { key: 'texture', label: '纹理重建', tag: '衣物/木纹' },
       { key: 'average', label: '快速填充', tag: '最快' },
       { key: 'prompt', label: '提示词引导', tag: '按描述' }
@@ -82,6 +83,7 @@ Page({
     frameworkDesc: {
       smart: '智能扩散：依据框外背景颜色向内推算，纯色/渐变背景近乎无痕',
       text: '文字水印：去除水印相机的时间/地点文字，保留背景光影不留补丁',
+      faint: '浅色淡水印：去除平台角标/AI生成标识等浅灰半透明水印，完整保留手写笔画与纸面',
       texture: '纹理重建：扩散重建后回注邻近衣物/木纹高频，纹理背景不糊成平色',
       average: '快速填充：取边缘平均色平铺，适合面积很小、背景单一的目标',
       prompt: '提示词引导：按你输入的描述自动选择框架；未写提示词时用智能扩散'
@@ -100,7 +102,15 @@ Page({
     ],
     // 合规
     authorized: false,
-    compliance: ''
+    compliance: '',
+    // 批量处理（与单图流程独立，互不影响）
+    batchMode: false,      // 是否处于批量模式
+    batchImages: [],       // [{path,width,height,displayW,displayH,skip}]
+    batchIndex: 0,         // 当前预览页
+    batchResults: [],      // 结果临时文件路径数组（与 batchImages 对齐，跳过页为空串）
+    batchProgress: '',     // 进度/完成文案
+    batchBusy: false,      // 批量处理中
+    batchCurSkip: false    // 当前页是否跳过（供 WXML 直接读取）
   },
 
   onLoad: function () {
@@ -552,6 +562,11 @@ Page({
   // 工具切换：矩形框选 / 线条去除，两类状态互相隔离
   setTool: function (e) {
     const key = (e.currentTarget.dataset.key === 'line') ? 'line' : 'rect';
+    // 批量模式只支持矩形框（框一次全页同步），切线条时友好提示
+    if (key === 'line' && this.data.batchMode) {
+      wx.showToast({ title: '批量模式仅支持矩形框选', icon: 'none' });
+      return;
+    }
     this._linePts = null;
     this.setData({
       tool: key,
@@ -856,6 +871,321 @@ Page({
       resultPath: '', processed: false, elapsedText: ''
     });
     wx.showToast({ title: '请选择下一张照片', icon: 'none' });
+  },
+
+  // ============ 批量模式（独立于单图流程，复用 repairStrict） ============
+
+  // 批量选图：一次多选，count 上限 9（微信基础库限制）
+  chooseBatch: function () {
+    const that = this;
+    if (wx.chooseMedia) {
+      wx.chooseMedia({
+        count: 9,
+        mediaType: ['image'],
+        sourceType: ['album'],
+        success: function (res) {
+          const paths = (res.tempFiles || []).map(function (f) { return f.tempFilePath; });
+          if (paths.length) that._loadBatch(paths);
+        }
+      });
+    } else {
+      wx.chooseImage({
+        count: 9,
+        sourceType: ['album'],
+        success: function (res) {
+          const paths = res.tempFilePaths || [];
+          if (paths.length) that._loadBatch(paths);
+        }
+      });
+    }
+  },
+
+  // 批量读图：逐张取尺寸，全部就绪后进入批量编辑（第 1 张）
+  _loadBatch: function (paths) {
+    const that = this;
+    const list = paths.slice(0, 9).map(function (p) {
+      return { path: p, width: 0, height: 0, displayW: 0, displayH: 0, skip: false };
+    });
+    let loaded = 0;
+    const done = function () {
+      const valid = list.filter(function (it) { return it.width > 0 && it.height > 0; });
+      if (!valid.length) {
+        wx.showToast({ title: '图片读取失败，请重试', icon: 'none' });
+        return;
+      }
+      that._batchBoxN = null;
+      that.setData({
+        batchMode: true, batchImages: list, batchIndex: 0,
+        batchResults: [], batchProgress: '', batchBusy: false
+      }, function () { that._batchShowPage(0); });
+    };
+    list.forEach(function (item, i) {
+      wx.getImageInfo({
+        src: item.path,
+        success: function (info) {
+          const maxW = 345; // 与单图一致，约 690rpx
+          const scale = Math.min(1, maxW / info.width);
+          item.width = info.width;
+          item.height = info.height;
+          item.displayW = Math.round(info.width * scale);
+          item.displayH = Math.round(info.height * scale);
+          loaded++;
+          if (loaded === list.length) done();
+        },
+        fail: function () {
+          // 读取失败的图标记跳过，避免后续处理报错
+          item.skip = true;
+          loaded++;
+          if (loaded === list.length) done();
+        }
+      });
+    });
+  },
+
+  // 框归一化：把当前显示框换算成 {nx,ny,nw,nh}（相对比例），翻页/处理前调用
+  _batchCaptureBox: function () {
+    const b = this.data.box;
+    const W = this.data.displayW, H = this.data.displayH;
+    if (!b || !W || !H || b.w <= 0 || b.h <= 0) { this._batchBoxN = null; return null; }
+    this._batchBoxN = {
+      nx: clamp(b.x / W, 0, 1),
+      ny: clamp(b.y / H, 0, 1),
+      nw: clamp(b.w / W, 0, 1),
+      nh: clamp(b.h / H, 0, 1)
+    };
+    return this._batchBoxN;
+  },
+
+  // 归一化框 → 某张图的显示坐标（等比）
+  _batchBoxForDisplay: function (item) {
+    const n = this._batchBoxN;
+    if (!n || !item || !item.displayW || !item.displayH) return null;
+    return {
+      x: Math.round(n.nx * item.displayW),
+      y: Math.round(n.ny * item.displayH),
+      w: Math.max(1, Math.round(n.nw * item.displayW)),
+      h: Math.max(1, Math.round(n.nh * item.displayH))
+    };
+  },
+
+  // 归一化框 → 某张图的像素坐标（修复用）
+  _batchRectFor: function (item, n) {
+    const W = item.width, H = item.height;
+    return {
+      x: Math.max(0, Math.round(n.nx * W)),
+      y: Math.max(0, Math.round(n.ny * H)),
+      w: Math.max(1, Math.min(W, Math.round(n.nw * W))),
+      h: Math.max(1, Math.min(H, Math.round(n.nh * H)))
+    };
+  },
+
+  // 显示第 idx 张（编辑态：画布 + 框）
+  _batchShowPage: function (idx) {
+    const that = this;
+    const list = this.data.batchImages || [];
+    if (!list.length) return;
+    const i = Math.max(0, Math.min(list.length - 1, idx));
+    const item = list[i];
+    this._img = null;      // 新图必须重建画布缓存
+    this._preview = null;
+    this._linePts = null;
+    this.setData({
+      batchIndex: i,
+      batchCurSkip: item.skip,
+      imagePath: item.path,
+      displayW: item.displayW,
+      displayH: item.displayH,
+      hasImage: true,
+      processed: false,
+      box: this._batchBoxForDisplay(item),
+      shapes: [],
+      sel: null,
+      resultPath: '',
+      elapsedText: ''
+    }, function () { that._drawBase(); });
+  },
+
+  // 翻页统一入口：结果态只切展示图，编辑态先存归一化框再切页
+  _batchNav: function (idx) {
+    const list = this.data.batchImages || [];
+    if (!list.length) return;
+    const i = Math.max(0, Math.min(list.length - 1, idx));
+    if (this.data.processed) {
+      const results = this.data.batchResults || [];
+      this.setData({ batchIndex: i, batchCurSkip: list[i].skip, resultPath: results[i] || '' });
+      return;
+    }
+    this._batchCaptureBox();
+    this._batchShowPage(i);
+  },
+
+  batchGoto: function (e) {
+    const idx = parseInt(e && e.currentTarget && e.currentTarget.dataset.index, 10);
+    if (isNaN(idx)) return;
+    this._batchNav(idx);
+  },
+  batchPrev: function () { this._batchNav(this.data.batchIndex - 1); },
+  batchNext: function () { this._batchNav(this.data.batchIndex + 1); },
+
+  // 跳过 / 恢复当前页
+  batchToggleSkip: function () {
+    const idx = this.data.batchIndex;
+    const list = this.data.batchImages.slice();
+    list[idx].skip = !list[idx].skip;
+    this.setData({ batchImages: list, batchCurSkip: list[idx].skip });
+    wx.showToast({ title: list[idx].skip ? '已跳过第 ' + (idx + 1) + ' 张' : '已恢复第 ' + (idx + 1) + ' 张', icon: 'none' });
+  },
+
+  // 批量修复：同一框架 + 同一归一化框，逐张 repairStrict；跳过页保持原样
+  processBatch: function () {
+    const that = this;
+    if (this.data.tool === 'line' || this.data.shapes.length) {
+      wx.showToast({ title: '批量模式仅支持矩形框选，请切回矩形', icon: 'none' }); return;
+    }
+    if (!this.data.authorized) { wx.showToast({ title: '请先勾选使用确认', icon: 'none' }); return; }
+    this._batchCaptureBox();
+    const n = this._batchBoxN;
+    if (!n) { wx.showToast({ title: '请先框住要修复的区域', icon: 'none' }); return; }
+
+    const info = promptUtil.parsePrompt(this.data.promptText);
+    let mode = this.data.framework;
+    if (mode === 'prompt') mode = info.framework || 'smart';
+    const iters = app.globalData.algo.smartIterations;
+
+    // 待处理队列：跳过页与无尺寸图不处理
+    const queue = [];
+    this.data.batchImages.forEach(function (item, i) {
+      if (item.skip || !item.width || !item.height) return;
+      queue.push({ index: i, item: item, rect: that._batchRectFor(item, n) });
+    });
+    if (!queue.length) { wx.showToast({ title: '没有需要处理的图片', icon: 'none' }); return; }
+
+    this.setData({ busy: true, batchBusy: true, batchResults: [] });
+    const results = new Array(this.data.batchImages.length).fill('');
+    let pos = 0;
+    const next = function () {
+      if (pos >= queue.length) {
+        that.setData({
+          busy: false, batchBusy: false, processed: true,
+          batchResults: results, resultPath: results[that.data.batchIndex] || '',
+          batchProgress: '批量完成：' + queue.length + ' 张已修复（跳过 ' +
+            (that.data.batchImages.length - queue.length) + ' 张）'
+        });
+        wx.hideLoading();
+        wx.showToast({ title: '批量修复完成', icon: 'success' });
+        return;
+      }
+      const task = queue[pos];
+      that.setData({ batchProgress: '正在处理第 ' + (pos + 1) + '/' + queue.length + ' 张' });
+      wx.showLoading({ title: '处理中 ' + (pos + 1) + '/' + queue.length });
+      that._runBatchItem(task.item, task.rect, mode, iters, function (path) {
+        if (path) results[task.index] = path;
+        pos++;
+        next();
+      });
+    };
+    next();
+  },
+
+  // 单张修复并导出临时文件（复用 inpaint.repairStrict，与原图同分辨率离屏处理）
+  _runBatchItem: function (item, rect, mode, iters, cb) {
+    const that = this;
+    const W = item.width, H = item.height;
+    const run = function (canvas, ctx) {
+      const img = canvas.createImage();
+      img.onload = function () {
+        try {
+          ctx.drawImage(img, 0, 0, W, H);
+          const imageData = ctx.getImageData(0, 0, W, H);
+          inpaint.repairStrict(imageData, [rect], mode, iters, { textureDetail: true });
+          ctx.putImageData(imageData, 0, 0);
+          wx.canvasToTempFilePath({
+            canvas: canvas,
+            success: function (res) { cb(res.tempFilePath); },
+            fail: function () { cb(''); }
+          });
+        } catch (e) { cb(''); }
+      };
+      img.onerror = function () { cb(''); };
+      img.src = item.path;
+    };
+    if (wx.createOffscreenCanvas) {
+      const off = wx.createOffscreenCanvas({ type: '2d', width: W, height: H });
+      run(off, off.getContext('2d'));
+    } else {
+      // 老基础库兜底：隐藏画布 #offstage 串行处理
+      wx.createSelectorQuery().in(this).select('#offstage').fields({ node: true, size: true }).exec(function (res) {
+        const node = res[0] && res[0].node;
+        if (!node) { cb(''); return; }
+        node.width = W; node.height = H;
+        run(node, node.getContext('2d'));
+      });
+    }
+  },
+
+  // 保存到相册（含授权失败引导，与单图 saveResult 一致）
+  _saveToAlbum: function (filePath, cb) {
+    wx.saveImageToPhotosAlbum({
+      filePath: filePath,
+      success: function () { if (cb) cb(null); },
+      fail: function (err) {
+        if (err && err.errMsg && err.errMsg.indexOf('auth') >= 0) {
+          wx.showModal({
+            title: '需要授权',
+            content: '请在设置中允许保存到相册',
+            confirmText: '去设置',
+            success: function (r) { if (r.confirm) wx.openSetting(); }
+          });
+        } else {
+          wx.showToast({ title: '保存失败', icon: 'none' });
+        }
+        if (cb) cb(err || new Error('save fail'));
+      }
+    });
+  },
+
+  // 保存当前页结果
+  saveBatchItem: function () {
+    const path = (this.data.batchResults || [])[this.data.batchIndex];
+    if (!path) { wx.showToast({ title: '当前张无结果（可能已跳过）', icon: 'none' }); return; }
+    this._saveToAlbum(path);
+  },
+
+  // 逐张保存全部结果；授权失败即中止
+  saveBatchAll: function () {
+    const that = this;
+    const targets = [];
+    (this.data.batchResults || []).forEach(function (p) { if (p) targets.push(p); });
+    if (!targets.length) { wx.showToast({ title: '没有可保存的结果', icon: 'none' }); return; }
+    let saved = 0, pos = 0, aborted = false;
+    const next = function () {
+      if (aborted) return;
+      if (pos >= targets.length) {
+        wx.showToast({ title: '已保存 ' + saved + ' 张到相册', icon: 'success' });
+        return;
+      }
+      that._saveToAlbum(targets[pos], function (err) {
+        if (err) { aborted = true; return; }
+        saved++; pos++; next();
+      });
+    };
+    next();
+  },
+
+  // 退出批量模式，回到单图上传引导
+  resetBatch: function () {
+    this._batchBoxN = null;
+    this._img = null;
+    this._preview = null;
+    this._linePts = null;
+    this.setData({
+      batchMode: false, batchImages: [], batchIndex: 0, batchResults: [],
+      batchProgress: '', batchBusy: false, batchCurSkip: false,
+      hasImage: false, box: null, shapes: [], sel: null,
+      resultPath: '', processed: false, elapsedText: '',
+      imagePath: '', displayW: 0, displayH: 0
+    });
+    wx.showToast({ title: '请选择图片', icon: 'none' });
   },
 
   goPrivacy: function () {

@@ -63,19 +63,27 @@ function _laplaceRaw(data, W, H, x, y, w, h, iters, pad) {
   const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N);
   const valid = new Uint8Array(N); // 边界采样点是否落在框外的有效背景上
   let br = 0, bg = 0, bb = 0, bn = 0;
+  // 触边时边界环向内缩取样，避免把图像最外沿（本身就是修复区/被污染的像素）
+  // 当作干净边界参与扩散导致整框偏色；非触边 m=0 与原逻辑完全一致
+  const touches = x === 0 || y === 0 || x + w === W || y + h === H;
+  const lim = Math.max(1, Math.floor(Math.min(w, h) / 4));
+  const ins = touches ? Math.max(8, Math.round(Math.min(w, h) * 0.28)) : 0;
+  const m = touches ? Math.max(1, Math.min(ins, lim)) : 0;
+  const loX = x === 0 ? x + m : 0, hiX = x + w === W ? x + w - m - 1 : W - 1;
+  const loY = y === 0 ? y + m : 0, hiY = y + h === H ? y + h - m - 1 : H - 1;
   for (let j = 0; j < lh; j++) for (let i = 0; i < lw; i++) {
     const k = j * lw + i;
     const inner = i >= pad && i < lw - pad && j >= pad && j < lh - pad;
     if (!inner) {
-      let gx = Math.max(0, Math.min(W - 1, x - pad + i));
-      let gy = Math.max(0, Math.min(H - 1, y - pad + j));
+      let gx = Math.max(loX, Math.min(hiX, x - pad + i));
+      let gy = Math.max(loY, Math.min(hiY, y - pad + j));
       // clamp 会采到框内的水印像素，镜像到最近的框外位置
       if (gx >= x && gx < x + w && gy >= y && gy < y + h) {
         const dl = gx - x + 1, dr = (x + w) - gx, dt = gy - y + 1, db = (y + h) - gy;
-        const m = Math.min(dl, dr, dt, db);
-        if (m === dl) gx = x - 1;
-        else if (m === dr) gx = x + w;
-        else if (m === dt) gy = y - 1;
+        const m2 = Math.min(dl, dr, dt, db);
+        if (m2 === dl) gx = x - 1;
+        else if (m2 === dr) gx = x + w;
+        else if (m2 === dt) gy = y - 1;
         else gy = y + h;
       }
       // 镜像后若仍落在框内或越出图像（框贴边/贴角），说明该方向没有背景可采样，标记为无效
@@ -120,19 +128,26 @@ function _laplaceScaled(data, W, H, x, y, w, h, iters, pad, scale) {
   const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N);
   const valid = new Uint8Array(N);
   let br = 0, bg = 0, bb = 0, bn = 0;
+  // 触边时边界环向内缩取样（与 _laplaceRaw 同口径），避免最外沿污染整框
+  const touches = x === 0 || y === 0 || x + w === W || y + h === H;
+  const lim = Math.max(1, Math.floor(Math.min(w, h) / 4));
+  const ins = touches ? Math.max(8, Math.round(Math.min(w, h) * 0.28)) : 0;
+  const m = touches ? Math.max(1, Math.min(ins, lim)) : 0;
+  const loX = x === 0 ? x + m : 0, hiX = x + w === W ? x + w - m - 1 : W - 1;
+  const loY = y === 0 ? y + m : 0, hiY = y + h === H ? y + h - m - 1 : H - 1;
   // 小图坐标 (si,sj) 映射到原图全局坐标，构建边界条件（逻辑同 _laplaceRaw）
   for (let sj = 0; sj < slh; sj++) for (let si = 0; si < slw; si++) {
     const k = sj * slw + si;
     const inner = si >= spad && si < slw - spad && sj >= spad && sj < slh - spad;
     if (inner) continue;
-    let gx = Math.max(0, Math.min(W - 1, Math.round(x + (si - spad) / scale)));
-    let gy = Math.max(0, Math.min(H - 1, Math.round(y + (sj - spad) / scale)));
+    let gx = Math.max(loX, Math.min(hiX, Math.round(x + (si - spad) / scale)));
+    let gy = Math.max(loY, Math.min(hiY, Math.round(y + (sj - spad) / scale)));
     if (gx >= x && gx < x + w && gy >= y && gy < y + h) {
       const dl = gx - x + 1, dr = (x + w) - gx, dt = gy - y + 1, db = (y + h) - gy;
-      const m = Math.min(dl, dr, dt, db);
-      if (m === dl) gx = x - 1;
-      else if (m === dr) gx = x + w;
-      else if (m === dt) gy = y - 1;
+      const m2 = Math.min(dl, dr, dt, db);
+      if (m2 === dl) gx = x - 1;
+      else if (m2 === dr) gx = x + w;
+      else if (m2 === dt) gy = y - 1;
       else gy = y + h;
     }
     if (gx < 0 || gx >= W || gy < 0 || gy >= H || (gx >= x && gx < x + w && gy >= y && gy < y + h)) {
@@ -187,6 +202,10 @@ function repair(imageData, rects, mode, iters) {
   const nIters = iters || 240;
   if (mode === 'text') {
     textWatermarkRemove(imageData, rects);
+    return imageData;
+  }
+  if (mode === 'faint') {
+    faintWatermarkRemove(imageData, rects);
     return imageData;
   }
   rects.forEach(function (r) {
@@ -351,6 +370,106 @@ function textWatermarkRemove(imageData, rects) {
 }
 
 /**
+ * 浅色淡水印去除（faint 框架专用，纯本地）：只重建浅灰带像素，
+ * 完整保留深色笔画与纸面纹理——平台角标 / AI 生成标识 / 半透明浅灰水印。
+ *
+ * 与后端 _faint_watermark_remove 同口径：
+ *   局部纸面基线（21x21 邻域最亮值）→ 暗度差 d = bg - gray →
+ *   只硬保护真实笔画核心（gray<150，不外扩）→ d∈[3,55] 按
+ *   base × taper 软权重把像素拉回纸面基线：
+ *     base  = clip((d-3)/8, 0, 1)：越暗权重越高；
+ *     taper：d≤35 全权重，35~55 线性衰减到 0，d>55 不动（保护笔画抗锯齿边缘）。
+ * 写回严格限制在 rects 内，框外逐字节不变。
+ *
+ * 注意：21x21 邻域最亮值用"膨胀"语义近似——即邻域内最大灰度。这里用
+ * 局部窗口 max 滤波实现，与后端 cv2.dilate(MORPH_RECT, 21x21) 一致。
+ *
+ * @param {ImageData} imageData
+ * @param {Array} rects 原图像素坐标框
+ */
+function faintWatermarkRemove(imageData, rects) {
+  const data = imageData.data, W = imageData.width, H = imageData.height;
+  if (!rects || !rects.length) return imageData;
+
+  // 1) 灰度
+  const gray = new Float32Array(W * H);
+  for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
+    gray[i] = data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114;
+  }
+
+  // 2) 局部纸面基线 bg = 21x21 邻域最大灰度（等价后端 dilate 21x21）。
+  //    用可分离的滑动窗口 max 滤波：先横向、再纵向，各半径 10（共 21）。
+  //    同时算逐通道基线 bgR/bgG/bgB，用于按真实纸面色回填（避免彩色纸面偏色）。
+  const R = 10;
+  const bgGray = new Float32Array(W * H);
+  const bgR = new Float32Array(W * H);
+  const bgG = new Float32Array(W * H);
+  const bgB = new Float32Array(W * H);
+  const tmpH = new Float32Array(W * H);
+  const tmpHR = new Float32Array(W * H);
+  const tmpHG = new Float32Array(W * H);
+  const tmpHB = new Float32Array(W * H);
+  // 横向 max
+  for (let y = 0; y < H; y++) {
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      let mg = 0, mr = 0, mgg = 0, mb = 0;
+      const lo = Math.max(0, x - R), hi = Math.min(W - 1, x + R);
+      for (let q = lo; q <= hi; q++) {
+        const p = row + q, v = gray[p]; if (v > mg) mg = v;
+        const c = p * 4;
+        if (data[c] > mr) mr = data[c];
+        if (data[c + 1] > mgg) mgg = data[c + 1];
+        if (data[c + 2] > mb) mb = data[c + 2];
+      }
+      tmpH[row + x] = mg; tmpHR[row + x] = mr; tmpHG[row + x] = mgg; tmpHB[row + x] = mb;
+    }
+  }
+  // 纵向 max
+  for (let x = 0; x < W; x++) {
+    for (let y = 0; y < H; y++) {
+      let mg = 0, mr = 0, mgg = 0, mb = 0;
+      const lo = Math.max(0, y - R), hi = Math.min(H - 1, y + R);
+      for (let q = lo; q <= hi; q++) {
+        const p = q * W + x;
+        if (tmpH[p] > mg) mg = tmpH[p];
+        if (tmpHR[p] > mr) mr = tmpHR[p];
+        if (tmpHG[p] > mgg) mgg = tmpHG[p];
+        if (tmpHB[p] > mb) mb = tmpHB[p];
+      }
+      bgGray[y * W + x] = mg; bgR[y * W + x] = mr; bgG[y * W + x] = mgg; bgB[y * W + x] = mb;
+    }
+  }
+
+  // 3) 框 mask（严格限制在 rects 内）
+  const box = new Uint8Array(W * H);
+  for (let k = 0; k < rects.length; k++) {
+    const r = rects[k];
+    const x1 = Math.max(0, Math.round(r.x)), y1 = Math.max(0, Math.round(r.y));
+    const x2 = Math.min(W, Math.round(r.x + r.w)), y2 = Math.min(H, Math.round(r.y + r.h));
+    for (let yy = y1; yy < y2; yy++) for (let xx = x1; xx < x2; xx++) box[yy * W + xx] = 1;
+  }
+
+  // 4) 暗度差 d 与软权重 alpha（逐像素，就地写回，用逐通道纸面基线回填）
+  const dLo = 3, div = 8, softFrom = 35, hardStop = 55;
+  for (let i = 0; i < W * H; i++) {
+    if (!box[i]) continue;
+    const d = bgGray[i] - gray[i];
+    if (d < dLo || d > hardStop) continue;
+    if (gray[i] < 150) continue; // 硬保护真实笔画核心
+    const base = Math.min(1, (d - dLo) / div);
+    const taper = d <= softFrom ? 1 : Math.max(0, (hardStop - d) / (hardStop - softFrom));
+    const a = base * taper;
+    if (a <= 0) continue;
+    const c = i * 4;
+    data[c] = data[c] * (1 - a) + bgR[i] * a;
+    data[c + 1] = data[c + 1] * (1 - a) + bgG[i] * a;
+    data[c + 2] = data[c + 2] * (1 - a) + bgB[i] * a;
+  }
+  return imageData;
+}
+
+/**
  * 纹理细节回注：从框外紧邻的背景/衣物行取高频，按距离衰减叠加到框内。
  * 扩散结果是平滑的，回注高频后纹理背景不会变成一块“塑料平色”。
  * 采样行在框外，未被修复改写，因此回注的确实是原图的背景纹理。
@@ -388,4 +507,4 @@ function injectTextureDetail(work, W, H, x, y, w, h) {
   }
 }
 
-module.exports = { repair, repairStrict, injectTextureDetail, laplaceFill, averageFill, textWatermarkRemove };
+module.exports = { repair, repairStrict, injectTextureDetail, laplaceFill, averageFill, textWatermarkRemove, faintWatermarkRemove };
