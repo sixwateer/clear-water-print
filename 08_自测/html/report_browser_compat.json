@@ -1,6 +1,6 @@
 {
   "meta": {
-    "generatedAt": "2026-12-09T15:50:05.370Z",
+    "generatedAt": "2026-12-10T00:51:37.120Z",
     "html": "D:\\去水印\\02_HTML版\\净像去水印_普通版_双击即用.html",
     "fixture": "D:\\去水印\\08_自测\\fixtures\\test_10pages.pdf",
     "canonical": {
@@ -44,31 +44,31 @@
       "browserExe": "C:/Program Files/Google/Chrome/Application/chrome.exe",
       "protocol": "file",
       "url": "file:///D:/%E5%8E%BB%E6%B0%B4%E5%8D%B0/02_HTML%E7%89%88/%E5%87%80%E5%83%8F%E5%8E%BB%E6%B0%B4%E5%8D%B0_%E6%99%AE%E9%80%9A%E7%89%88_%E5%8F%8C%E5%87%BB%E5%8D%B3%E7%94%A8.html",
-      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-chrome_file-DEoyd6",
+      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-chrome_file-eDaOl7",
       "phase": "done",
       "timing": {
-        "openWallMs": 448,
-        "loadEventMs": 421,
-        "domContentLoadedMs": 420,
-        "responseEndMs": 34,
-        "jxbReadyPageMs": 415,
+        "openWallMs": 403,
+        "loadEventMs": 383,
+        "domContentLoadedMs": 382,
+        "responseEndMs": 30,
+        "jxbReadyPageMs": 376,
         "paints": [],
         "pdfjsVersion": "2.16.105",
         "jszip": "function",
         "pdflib": "object",
-        "pdfSplitWallMs": 1136,
-        "batchRunWallMs": 2783,
-        "pdfBase64WallMs": 1623
+        "pdfSplitWallMs": 901,
+        "batchRunWallMs": 2540,
+        "pdfBase64WallMs": 1624
       },
       "worker": {
         "created": true,
         "calls": [
           {
-            "url": "blob:null/2830821b-e412-4ff9-8312-b97750026d8c",
-            "atMs": 700
+            "url": "blob:null/2fad7e8b-af75-44e6-91fb-ad72c0cbd45b",
+            "atMs": 638
           }
         ],
-        "src": "blob:null/bb34d348-545d-4c1e-b6b4-cb2b5d33c3c1",
+        "src": "blob:null/ea95a2e5-4f4d-4126-92b6-f269dd0633b9",
         "srcIsBlob": true,
         "srcMatchesWorkerUrl": false,
         "holderExists": true,
@@ -92,7 +92,7 @@
         "canonicalCount": 1,
         "run": {
           "pages": 10,
-          "ms": 2765,
+          "ms": 2521,
           "ok": 10
         },
         "gateBeforeConfirm": {
@@ -144,32 +144,32 @@
       "browser": "Chrome",
       "browserExe": "C:/Program Files/Google/Chrome/Application/chrome.exe",
       "protocol": "http",
-      "url": "http://127.0.0.1:64584/index.html",
-      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-chrome_http-t3jNqW",
+      "url": "http://127.0.0.1:65102/index.html",
+      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-chrome_http-kpplzT",
       "phase": "done",
       "timing": {
-        "openWallMs": 411,
-        "loadEventMs": 377,
-        "domContentLoadedMs": 375,
-        "responseEndMs": 32,
-        "jxbReadyPageMs": 369,
+        "openWallMs": 561,
+        "loadEventMs": 542,
+        "domContentLoadedMs": 540,
+        "responseEndMs": 168,
+        "jxbReadyPageMs": 543,
         "paints": [],
         "pdfjsVersion": "2.16.105",
         "jszip": "function",
         "pdflib": "object",
-        "pdfSplitWallMs": 1030,
-        "batchRunWallMs": 3054,
-        "pdfBase64WallMs": 1730
+        "pdfSplitWallMs": 944,
+        "batchRunWallMs": 2597,
+        "pdfBase64WallMs": 1611
       },
       "worker": {
         "created": true,
         "calls": [
           {
-            "url": "blob:http://127.0.0.1:64584/e93a6d44-08a5-4a3e-8d68-e6a52b1db13c",
-            "atMs": 622
+            "url": "blob:http://127.0.0.1:65102/1f139567-4c5e-4146-b6d9-889b99f42982",
+            "atMs": 737
           }
         ],
-        "src": "blob:http://127.0.0.1:64584/e93a6d44-08a5-4a3e-8d68-e6a52b1db13c",
+        "src": "blob:http://127.0.0.1:65102/1f139567-4c5e-4146-b6d9-889b99f42982",
         "srcIsBlob": true,
         "srcMatchesWorkerUrl": true,
         "holderExists": true,
@@ -193,7 +193,7 @@
         "canonicalCount": 1,
         "run": {
           "pages": 10,
-          "ms": 3034,
+          "ms": 2576,
           "ok": 10
         },
         "gateBeforeConfirm": {
@@ -246,31 +246,31 @@
       "browserExe": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
       "protocol": "file",
       "url": "file:///D:/%E5%8E%BB%E6%B0%B4%E5%8D%B0/02_HTML%E7%89%88/%E5%87%80%E5%83%8F%E5%8E%BB%E6%B0%B4%E5%8D%B0_%E6%99%AE%E9%80%9A%E7%89%88_%E5%8F%8C%E5%87%BB%E5%8D%B3%E7%94%A8.html",
-      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-edge_file-l1DnWn",
+      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-edge_file-3Z1Qfj",
       "phase": "done",
       "timing": {
-        "openWallMs": 467,
-        "loadEventMs": 438,
-        "domContentLoadedMs": 437,
-        "responseEndMs": 42,
-        "jxbReadyPageMs": 438,
+        "openWallMs": 508,
+        "loadEventMs": 486,
+        "domContentLoadedMs": 485,
+        "responseEndMs": 71,
+        "jxbReadyPageMs": 480,
         "paints": [],
         "pdfjsVersion": "2.16.105",
         "jszip": "function",
         "pdflib": "object",
-        "pdfSplitWallMs": 933,
-        "batchRunWallMs": 2775,
-        "pdfBase64WallMs": 1690
+        "pdfSplitWallMs": 986,
+        "batchRunWallMs": 2600,
+        "pdfBase64WallMs": 1611
       },
       "worker": {
         "created": true,
         "calls": [
           {
-            "url": "blob:null/5fd55e9f-cfcd-4676-8201-3821c9688bca",
-            "atMs": 689
+            "url": "blob:null/2ada6b59-5b9e-497b-89f2-4ba0e6ad1db9",
+            "atMs": 661
           }
         ],
-        "src": "blob:null/e78da2f0-0327-49e3-a381-c6a15d63352b",
+        "src": "blob:null/74e5f585-4c9f-435d-813f-a92f9a5cb12a",
         "srcIsBlob": true,
         "srcMatchesWorkerUrl": false,
         "holderExists": true,
@@ -294,7 +294,7 @@
         "canonicalCount": 1,
         "run": {
           "pages": 10,
-          "ms": 2754,
+          "ms": 2582,
           "ok": 10
         },
         "gateBeforeConfirm": {
@@ -346,32 +346,32 @@
       "browser": "Edge",
       "browserExe": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
       "protocol": "http",
-      "url": "http://127.0.0.1:64584/index.html",
-      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-edge_http-Tg6Tz6",
+      "url": "http://127.0.0.1:65102/index.html",
+      "userDataDir": "C:\\Users\\16044\\AppData\\Local\\Temp\\jxbc-edge_http-hRUOML",
       "phase": "done",
       "timing": {
-        "openWallMs": 375,
-        "loadEventMs": 352,
-        "domContentLoadedMs": 350,
-        "responseEndMs": 50,
-        "jxbReadyPageMs": 353,
+        "openWallMs": 485,
+        "loadEventMs": 462,
+        "domContentLoadedMs": 460,
+        "responseEndMs": 93,
+        "jxbReadyPageMs": 453,
         "paints": [],
         "pdfjsVersion": "2.16.105",
         "jszip": "function",
         "pdflib": "object",
-        "pdfSplitWallMs": 1110,
-        "batchRunWallMs": 3617,
-        "pdfBase64WallMs": 1984
+        "pdfSplitWallMs": 1027,
+        "batchRunWallMs": 2729,
+        "pdfBase64WallMs": 1503
       },
       "worker": {
         "created": true,
         "calls": [
           {
-            "url": "blob:http://127.0.0.1:64584/4c451bbc-33e7-4ac7-adaa-06cba6b790af",
-            "atMs": 548
+            "url": "blob:http://127.0.0.1:65102/8e45ce73-da60-4b7f-a743-b2fc8c3f0cf8",
+            "atMs": 639
           }
         ],
-        "src": "blob:http://127.0.0.1:64584/4c451bbc-33e7-4ac7-adaa-06cba6b790af",
+        "src": "blob:http://127.0.0.1:65102/8e45ce73-da60-4b7f-a743-b2fc8c3f0cf8",
         "srcIsBlob": true,
         "srcMatchesWorkerUrl": true,
         "holderExists": true,
@@ -395,7 +395,7 @@
         "canonicalCount": 1,
         "run": {
           "pages": 10,
-          "ms": 3594,
+          "ms": 2709,
           "ok": 10
         },
         "gateBeforeConfirm": {
@@ -446,65 +446,65 @@
   "comparison": {
     "metricsByBrowser": {
       "loadEventMs": {
-        "Chrome": 399,
-        "Edge": 395
+        "Chrome": 463,
+        "Edge": 474
       },
       "jxbReadyPageMs": {
-        "Chrome": 392,
-        "Edge": 396
+        "Chrome": 460,
+        "Edge": 467
       },
       "pdfSplitWallMs": {
-        "Chrome": 1083,
-        "Edge": 1022
+        "Chrome": 923,
+        "Edge": 1007
       },
       "batchRunWallMs": {
-        "Chrome": 2919,
-        "Edge": 3196
+        "Chrome": 2569,
+        "Edge": 2665
       },
       "pdfBase64WallMs": {
-        "Chrome": 1677,
-        "Edge": 1837
+        "Chrome": 1618,
+        "Edge": 1557
       },
       "openWallMs": {
-        "Chrome": 430,
-        "Edge": 421
+        "Chrome": 482,
+        "Edge": 497
       }
     },
     "metricsByProtocol": {
       "loadEventMs": {
-        "file": 430,
-        "http": 365
+        "file": 435,
+        "http": 502
       },
       "jxbReadyPageMs": {
-        "file": 427,
-        "http": 361
+        "file": 428,
+        "http": 498
       },
       "pdfSplitWallMs": {
-        "file": 1035,
-        "http": 1070
+        "file": 944,
+        "http": 986
       },
       "batchRunWallMs": {
-        "file": 2779,
-        "http": 3336
+        "file": 2570,
+        "http": 2663
       },
       "pdfBase64WallMs": {
-        "file": 1657,
-        "http": 1857
+        "file": 1618,
+        "http": 1557
       },
       "openWallMs": {
-        "file": 458,
-        "http": 393
+        "file": 456,
+        "http": 523
       }
     },
     "browserDiff": {
-      "loadEventMs": -4,
-      "jxbReadyPageMs": 4,
-      "batchRunWallMs": 277,
+      "loadEventMs": 11,
+      "jxbReadyPageMs": 7,
+      "batchRunWallMs": 96,
       "note": "正值表示 Edge 比 Chrome 慢"
     },
     "protocolDiff": {
-      "loadEventMs": -65,
-      "jxbReadyPageMs": -66,
+      "loadEventMs": 67,
+      "jxbReadyPageMs": 70,
       "note": "正值表示 http 比 file 慢"
     },
     "workerNotes": {

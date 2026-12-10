@@ -20,7 +20,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from patch_sources import patch_algorithm
+from patch_sources import patch_algorithm, patch_lama
 
 HERE = Path(__file__).resolve().parent          # 02_HTML版/build
 HTML_DIR = HERE.parent                          # 02_HTML版
@@ -76,6 +76,8 @@ def build() -> Path:
 
     # 2.5) 构建期注入：算法触边修复 + 单图移动兼容（基准保持只读）
     html = patch_algorithm(html)
+    # 2.55) 构建期注入：LaMa AI 修复的文案 + 下拉选项（基准保持只读）
+    html = patch_lama(html)
 
     css = read(HERE / "batch_style.css")
     css2 = read(HERE / "flow_style.css")
@@ -150,6 +152,14 @@ def build() -> Path:
     worker_tag = (f'<script id="pdfWorkerSrc" type="text/plain">\n{worker_src}\n</script>\n')
     html = inject_once(html, "</body>", "\n" + worker_tag, "before")
 
+    # 5.5) LaMa AI 修复引擎（可选 HQ；模型运行时按需下载，加载期绝不联网）
+    lama = read(HERE / "lama_engine.js")
+    if "</script" in lama.lower():
+        raise SystemExit("[失败] lama_engine.js 含 </script，需改写为运行时拼接")
+    lama_tag = ("<!-- ===== LaMa AI 修复引擎（可选 HQ 增强；默认关闭，运行时按需下载模型） ===== -->\n"
+                "<script>\n" + lama + "\n</script>\n")
+    html = inject_once(html, "</body>", "\n" + lama_tag, "before")
+
     # 6) 批量模块（必须在主脚本之后，才能复用 CONFIG / S / smartFill 等）
     mod_tag = ("<!-- ===== PDF / 多页批量模式（增强版 C） ===== -->\n<script>\n" + module + "\n</script>\n")
     html = inject_once(html, "</body>", mod_tag, "before")
@@ -172,6 +182,8 @@ def build() -> Path:
     for key in ['function smartFill', 'function repair(', 'function sharpen']:
         if key not in html:
             raise SystemExit(f"[失败] 单图算法被破坏：找不到 {key}")
+    if 'window.__JX_HQ__' not in html:
+        raise SystemExit("[失败] LaMa 引擎未注入：找不到 window.__JX_HQ__")
     return OUT
 
 

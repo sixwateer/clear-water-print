@@ -3,8 +3,8 @@
     "page": "D:\\去水印\\02_HTML版\\净像去水印_普通版_双击即用.html",
     "fixture": "D:\\去水印\\08_自测\\fixtures\\test_10pages.pdf",
     "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe",
-    "startedAt": "2026-12-09T15:49:53.878Z",
-    "finishedAt": "2026-12-09T15:50:04.417Z",
+    "startedAt": "2026-12-10T00:51:25.093Z",
+    "finishedAt": "2026-12-10T00:51:36.359Z",
     "interception": "showSaveFilePicker 全部 stub；<a download> 的原生 click 被拦截，仅计数不落盘",
     "pages": 10,
     "results": 10,
@@ -75,8 +75,8 @@
             "type": "application/pdf"
           }
         ],
-        "zipSuggestedName": "净像_批量修复_20261209_2349.zip",
-        "pdfSuggestedName": "净像_批量修复_20261209_2349.pdf",
+        "zipSuggestedName": "净像_批量修复_20261210_0851.zip",
+        "pdfSuggestedName": "净像_批量修复_20261210_0851.pdf",
         "zipTypes": [
           {
             "description": "ZIP 文件",
@@ -270,7 +270,7 @@
         "pickerCalls": 1,
         "writes": 0,
         "anchors": [
-          "净像_批量修复_20261209_2350.zip"
+          "净像_批量修复_20261210_0851.zip"
         ],
         "toasts": [
           "直接写入不可用（Error），已回退普通下载；若被 Windows 拦截，请右键解除锁定"
@@ -299,7 +299,7 @@
         "pickerCalls": 0,
         "writes": 0,
         "anchors": [
-          "净像_批量修复_20261209_2350.pdf"
+          "净像_批量修复_20261210_0851.pdf"
         ],
         "toasts": [
           "当前浏览器不支持直接写入，已走普通下载；若被 Windows 拦截，请右键解除锁定"

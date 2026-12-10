@@ -286,8 +286,36 @@
     }).filter(function (r) { return r.w > 2 && r.h > 2; });
   }
 
-  /* ---------------- 修复（复用现有算法） ---------------- */
-  function repairPageCanvas(canvas, rectsPx) {
+  /* ---------------- 修复（复用现有算法；mode==='lama' 走 __JX_HQ__） ---------------- */
+  async function repairPageCanvas(canvas, rectsPx) {
+    if (S.mode === 'lama') {
+      var hq = window.__JX_HQ__;
+      if (hq && hq.available()) {
+        try {
+          await hq.load(function (p) {
+            if (p && p.stage === 'model') setProgress(0, 1, '加载 AI 模型 ' + Math.round((p.pct || 0) * 100) + '%');
+          });
+          var res = await hq.inpaint(canvas, rectsPx);
+          var c2 = document.createElement('canvas');
+          c2.width = res.imageData.width; c2.height = res.imageData.height;
+          var cx2 = c2.getContext('2d');
+          cx2.putImageData(res.imageData, 0, 0);
+          if (window.__JX_FLOW__ && window.__JX_FLOW__.stampIcon) {
+            window.__JX_FLOW__.stampIcon(cx2, c2.width, c2.height, rectsPx);
+          }
+          return c2;
+        } catch (e) {
+          console.error('LaMa 推理失败，回退智能修复', e);
+          toast('AI 修复失败，已回退智能修复');
+          S.mode = 'smart';
+          var msel = document.getElementById('mode'); if (msel) msel.value = 'smart';
+        }
+      } else {
+        toast('AI 修复不可用，已回退智能修复');
+        S.mode = 'smart';
+        var msel2 = document.getElementById('mode'); if (msel2) msel2.value = 'smart';
+      }
+    }
     var c = document.createElement('canvas');
     c.width = canvas.width; c.height = canvas.height;
     var cx = c.getContext('2d', { willReadFrequently: true });
@@ -340,7 +368,7 @@
           setProgress(done, queue.length, '正在处理第 ' + (i + 1) + '/' + B.pages.length + ' 页');
           try {
             var cv = await decodeToCanvas(p.png);
-            var out = repairPageCanvas(cv, rectsForPage(p));
+            var out = await repairPageCanvas(cv, rectsForPage(p));
             p.resultPng = out.toDataURL(fmtMime(), fmtQuality());
             cv.width = cv.height = 0; out.width = out.height = 0;
           } catch (e) {

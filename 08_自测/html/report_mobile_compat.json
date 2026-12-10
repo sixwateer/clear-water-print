@@ -1,6 +1,6 @@
 {
   "meta": {
-    "generatedAt": "2026-12-09T15:50:51.137Z",
+    "generatedAt": "2026-12-10T00:52:15.838Z",
     "html": "D:/去水印/02_HTML版/净像去水印_普通版_双击即用.html",
     "fixture": "D:/去水印/08_自测/fixtures/test_10pages.pdf",
     "viewport": {
@@ -26,23 +26,23 @@
       "id": "M1",
       "title": "单图下载：blob: URL + 挂载 DOM + 文件名 + 60s revoke",
       "status": "PASS",
-      "startedAt": "2026-12-09T15:50:44.346Z",
+      "startedAt": "2026-12-10T00:52:10.519Z",
       "evidence": {
         "before": {
           "anchor": {
-            "href": "blob:null/64f138b6-18b1-4b2a-8c0f-58c23f7e302d",
+            "href": "blob:null/7a823fe8-820f-4e08-b4ac-7044a9dc2b2e",
             "download": "净像_修复结果.png",
             "connected": true,
             "parentTag": "BODY",
-            "at": 1796831445544
+            "at": 1796863930967
           },
           "timerDelay": 60000,
           "timerIndex": 1,
           "urlRec": {
-            "url": "blob:null/64f138b6-18b1-4b2a-8c0f-58c23f7e302d",
+            "url": "blob:null/7a823fe8-820f-4e08-b4ac-7044a9dc2b2e",
             "type": "image/png",
             "size": 566290,
-            "at": 1796831445544
+            "at": 1796863930967
           },
           "resultDataPrefix": "data:image/png;base64,"
         },
@@ -52,13 +52,13 @@
         },
         "note": "60s 定时器以手动触发回调方式验证，已断言 delay=60000"
       },
-      "finishedAt": "2026-12-09T15:50:45.557Z"
+      "finishedAt": "2026-12-10T00:52:10.972Z"
     },
     {
       "id": "M2",
       "title": "空 MIME + .png 文件名：单图与批量均接受",
       "status": "PASS",
-      "startedAt": "2026-12-09T15:50:45.557Z",
+      "startedAt": "2026-12-10T00:52:10.972Z",
       "evidence": {
         "file": {
           "name": "empty_mime.png",
@@ -76,13 +76,13 @@
           "h": 12
         }
       },
-      "finishedAt": "2026-12-09T15:50:45.642Z"
+      "finishedAt": "2026-12-10T00:52:11.376Z"
     },
     {
       "id": "M4",
       "title": "对比滑块 touchmove 阻止默认、touchend/touchcancel 复位、页面不滚动",
       "status": "PASS",
-      "startedAt": "2026-12-09T15:50:45.642Z",
+      "startedAt": "2026-12-10T00:52:11.376Z",
       "evidence": {
         "synth": {
           "single": {
@@ -106,13 +106,13 @@
           "y": 402
         }
       },
-      "finishedAt": "2026-12-09T15:50:46.095Z"
+      "finishedAt": "2026-12-10T00:52:11.674Z"
     },
     {
       "id": "M3M5M6",
       "title": "删除 File.arrayBuffer 后 PDF 拆 10 页；MAX_SIDE<=1800；批量 run",
       "status": "PASS",
-      "startedAt": "2026-12-09T15:50:46.095Z",
+      "startedAt": "2026-12-10T00:52:11.674Z",
       "evidence": {
         "env": {
           "innerWidth": 390,
@@ -154,10 +154,10 @@
         },
         "run": {
           "pages": 10,
-          "ms": 3787,
+          "ms": 2996,
           "ok": 10,
-          "wallMs": 3795,
-          "reportedMs": 3787
+          "wallMs": 3005,
+          "reportedMs": 2996
         },
         "probe": {
           "w": 1350,
@@ -167,7 +167,7 @@
         "pageErrors": [],
         "consoleErrors": []
       },
-      "finishedAt": "2026-12-09T15:50:50.572Z"
+      "finishedAt": "2026-12-10T00:52:15.228Z"
     }
   ],
   "pageErrors": [],

@@ -194,3 +194,31 @@ def patch_algorithm(html: str) -> str:
     html = replace_once(html, SLIDER_OLD, SLIDER_NEW, '单图对比滑块触摸')
 
     return html
+
+
+def patch_lama(html: str) -> str:
+    """LaMa AI 修复引擎接入（只加文案与下拉选项，不改任何算法函数）。
+
+    引擎本体（window.__JX_HQ__ / window.__JX_ENGINES__）由 lama_engine.js 注入；
+    这里只做两处静态锚点替换：
+      1) CONFIG.modeDesc 增加 lama 文案；
+      2) 修复方式下拉增加「AI 修复（LaMa）」选项（移动端由引擎运行时隐藏）。
+    """
+    # 1) modeDesc 文案：插入为 modeDesc 对象的第一个键
+    html = replace_once(
+        html,
+        "  modeDesc: {",
+        "  modeDesc: {\n"
+        "    lama:   '用 LaMa 深度学习模型重建背景，适合复杂纹理/照片水印；首次使用需联网下载模型（约 62~107MB）。',",
+        'CONFIG.modeDesc lama 文案',
+    )
+
+    # 2) 下拉选项：插在「智能修复」之后
+    html = replace_once(
+        html,
+        '          <option value="smart">智能修复（推荐）· 适合纯色/渐变背景</option>',
+        '          <option value="smart">智能修复（推荐）· 适合纯色/渐变背景</option>\n'
+        '          <option value="lama">AI 修复（LaMa）· 深度学习 · 需联网下载模型</option>',
+        '修复方式下拉 lama 选项',
+    )
+    return html
