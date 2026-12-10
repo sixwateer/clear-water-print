@@ -756,7 +756,7 @@
 
   /* ---------------- 模式切换 ---------------- */
   function lockUI(lock) {
-    ['btnBatchRun', 'btnZip', 'btnPdf', 'batchInput', 'tplSel', 'btnTplSave', 'btnTplApply'].forEach(function (id) {
+    ['btnBatchRun', 'btnZip', 'btnPdf', 'batchInput', 'batchFolderInput', 'btnBatchFolder', 'tplSel', 'btnTplSave', 'btnTplApply'].forEach(function (id) {
       var el = $(id); if (el) el.disabled = !!lock;
     });
   }
@@ -790,6 +790,7 @@
     setExportButtonsDisabled(true);
     $('batchMeta').textContent = '尚未选择文件';
     $('batchInput').value = '';
+    var fIn = $('batchFolderInput'); if (fIn) fIn.value = '';
     setProgress(0, 1, '等待开始');
     if (!silent) toast('已清空批量任务');
   }
@@ -873,6 +874,45 @@
       loadFiles(e.dataTransfer.files);
     });
     input.addEventListener('change', function (e) { loadFiles(e.target.files); });
+
+    // 选择整个文件夹批量导入（webkitdirectory）。不支持的浏览器给出明确提示，
+    // 不静默失败——这是与主流开源工具（IOPaint / 净页）的对标能力。
+    var folderBtn = $('btnBatchFolder'), folderInput = $('batchFolderInput');
+    if (folderBtn && folderInput) {
+      // 用属性值判断而非 `in` 操作符：某些浏览器原型上有属性但值为 undefined，
+      // `in` 会误判为支持；读值才能准确反映运行时能力。
+      var folderSupported = !!(folderInput.webkitdirectory || folderInput.directory);
+      if (!folderSupported) {
+        folderBtn.disabled = true;
+        folderBtn.title = '当前浏览器不支持选择文件夹，请改用「多选文件」';
+        folderBtn.classList.add('link-btn-disabled');
+      }
+      folderBtn.addEventListener('click', function (e) {
+        e.stopPropagation();   // 避免冒泡到 drop 区触发普通文件选择
+        if (!folderSupported) {
+          toast('当前浏览器不支持选择文件夹，请用上面的多选文件或直接拖入');
+          return;
+        }
+        folderInput.click();
+      });
+      folderInput.addEventListener('change', function (e) {
+        var list = Array.prototype.slice.call(e.target.files || []);
+        if (!list.length) return;
+        // 文件夹里可能混有非图片、隐藏文件、macOS 资源分支等，只留能识别的图片
+        var imgs = list.filter(function (f) { return isImageFile(f); });
+        if (!imgs.length) {
+          toast('这个文件夹里没有找到可处理的图片');
+          return;
+        }
+        if (imgs.length !== list.length) {
+          toast('已跳过 ' + (list.length - imgs.length) + ' 个非图片文件');
+        }
+        if (imgs.length > 200) {
+          toast('文件夹里有 ' + imgs.length + ' 张图片，可能较慢，建议分批处理');
+        }
+        loadFiles(imgs);
+      });
+    }
 
     $('pageStrip').addEventListener('click', function (e) {
       var skip = e.target.closest('[data-skip]');

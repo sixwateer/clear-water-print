@@ -63,6 +63,7 @@ D:\去水印\
 │   ├── 净像去水印_普通版_双击即用(2).html 同内容副本（项目惯例保持同 MD5）
 │   ├── 原始原型_对接后端版.html         进阶：对接本地后端
 │   ├── batch_build\                    批量模式的装配源（构建脚本 / 模块 / 样式 / 面板）
+│   │   └── （支持 PDF 多页 / 多图 / 整个文件夹批量导入）
 │   ├── vendor\                         pdf.js、JSZip、pdf-lib 原件（构建时内联）
 │   └── 使用说明.md
 │
@@ -101,6 +102,7 @@ D:\去水印\
 │   │   ├── test_browser_compat.js   跨浏览器 PDF 模式（4 项）
 │   │   ├── test_mobile_compat.js    移动端兼容（4 项）
 │   │   ├── test_lama_gate.js        LaMa 前端引擎闸门（10 项）
+│   │   ├── test_folder_import.js    文件夹批量导入（10 项，含降级）
 │   │   ├── ISSUES.md                自测发现的问题清单与修复记录
 │   │   └── report.json              每项指标的机器可读结果
 │   └── fixtures\make_test_pdf.py    生成 10 页测试 PDF（纯标准库，无依赖）
@@ -141,6 +143,7 @@ python server.py
 | **跨浏览器 PDF 模式** | `node test_browser_compat.js`（Chrome/Edge × file/http，worker 真创建） | **4/4** 通过 |
 | **移动端兼容** | `node test_mobile_compat.js`（390px 触摸/空 MIME/FileReader/内存降档） | **4/4** 通过 |
 | **LaMa 前端闸门** | `node test_lama_gate.js`（能力探测/降级回退/未加载拒绝） | **10/10** 通过 |
+| **文件夹批量导入** | `node test_folder_import.js`（入口/不冒泡/非图片过滤/降级提示） | **10/10** 通过 |
 | 小程序版 | `node tests/test_new_features.js`（框架/提示词/手势/严格框内） | **11/11** 通过 |
 | 小程序线条去除 | `node tests/test_line_inpaint.js` | **13/13** 通过 |
 | 后端全部 | `python tests/*.py`（编排/边界/框架/轮廓/淡水印/LaMa） | **78/78** 通过 |

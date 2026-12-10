@@ -186,6 +186,11 @@ footer .disc{max-width:640px;margin:0 auto 8px;line-height:1.7}
 .mini-btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 11px;font-size:12px;color:var(--ink-2);cursor:pointer;transition:all .2s;white-space:nowrap}
 .mini-btn:hover{border-color:var(--primary);color:var(--primary)}
 .mini-btn:disabled{opacity:.45;cursor:not-allowed}
+/* 文件夹批量导入入口：行内链接按钮 */
+.batch-hint-folder{display:block;color:var(--ink-2);background:rgba(37,99,235,.06);border-color:rgba(37,99,235,.16)}
+.link-btn{border:none;background:none;padding:0 2px;font:inherit;color:var(--primary);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.link-btn:hover{color:var(--primary-hover,var(--primary))}
+.link-btn:disabled,.link-btn-disabled{color:#9AA3B2;cursor:not-allowed;text-decoration:none}
 
 .page-strip{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;margin-bottom:6px}
 .pg{position:relative;flex:0 0 auto;width:86px;border:2px solid var(--line);border-radius:9px;overflow:hidden;cursor:pointer;background:#fff;transition:border-color .2s,opacity .2s}
@@ -340,8 +345,13 @@ body.mode-batch #btnProcess{display:none}
             <h3>拖入 PDF，或一次选择多张图片</h3>
             <p>本地逐页拆开 · 框一次全页同步 · 批量修复后打包下载</p>
             <div class="batch-hint">如果是 .pptx 文件，请先在 PowerPoint / WPS 中导出为 PDF 或图片后拖入</div>
+            <div class="batch-hint batch-hint-folder">
+              图片很多？<button class="link-btn" id="btnBatchFolder" type="button">选择整个文件夹</button>
+              ，一次导入全部图片（仅本地读取，不上传）
+            </div>
             <div class="privacy-note"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>拆页与修复都在浏览器本地完成，文件不会上传</div>
             <input type="file" id="batchInput" accept="application/pdf,image/*" multiple hidden>
+            <input type="file" id="batchFolderInput" accept="image/*" webkitdirectory directory multiple hidden>
           </div>
 
           <div class="batch-work" id="batchWork">
@@ -2946,7 +2956,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   /* ---------------- 模式切换 ---------------- */
   function lockUI(lock) {
-    ['btnBatchRun', 'btnZip', 'btnPdf', 'batchInput', 'tplSel', 'btnTplSave', 'btnTplApply'].forEach(function (id) {
+    ['btnBatchRun', 'btnZip', 'btnPdf', 'batchInput', 'batchFolderInput', 'btnBatchFolder', 'tplSel', 'btnTplSave', 'btnTplApply'].forEach(function (id) {
       var el = $(id); if (el) el.disabled = !!lock;
     });
   }
@@ -2980,6 +2990,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     setExportButtonsDisabled(true);
     $('batchMeta').textContent = '尚未选择文件';
     $('batchInput').value = '';
+    var fIn = $('batchFolderInput'); if (fIn) fIn.value = '';
     setProgress(0, 1, '等待开始');
     if (!silent) toast('已清空批量任务');
   }
@@ -3063,6 +3074,45 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       loadFiles(e.dataTransfer.files);
     });
     input.addEventListener('change', function (e) { loadFiles(e.target.files); });
+
+    // 选择整个文件夹批量导入（webkitdirectory）。不支持的浏览器给出明确提示，
+    // 不静默失败——这是与主流开源工具（IOPaint / 净页）的对标能力。
+    var folderBtn = $('btnBatchFolder'), folderInput = $('batchFolderInput');
+    if (folderBtn && folderInput) {
+      // 用属性值判断而非 `in` 操作符：某些浏览器原型上有属性但值为 undefined，
+      // `in` 会误判为支持；读值才能准确反映运行时能力。
+      var folderSupported = !!(folderInput.webkitdirectory || folderInput.directory);
+      if (!folderSupported) {
+        folderBtn.disabled = true;
+        folderBtn.title = '当前浏览器不支持选择文件夹，请改用「多选文件」';
+        folderBtn.classList.add('link-btn-disabled');
+      }
+      folderBtn.addEventListener('click', function (e) {
+        e.stopPropagation();   // 避免冒泡到 drop 区触发普通文件选择
+        if (!folderSupported) {
+          toast('当前浏览器不支持选择文件夹，请用上面的多选文件或直接拖入');
+          return;
+        }
+        folderInput.click();
+      });
+      folderInput.addEventListener('change', function (e) {
+        var list = Array.prototype.slice.call(e.target.files || []);
+        if (!list.length) return;
+        // 文件夹里可能混有非图片、隐藏文件、macOS 资源分支等，只留能识别的图片
+        var imgs = list.filter(function (f) { return isImageFile(f); });
+        if (!imgs.length) {
+          toast('这个文件夹里没有找到可处理的图片');
+          return;
+        }
+        if (imgs.length !== list.length) {
+          toast('已跳过 ' + (list.length - imgs.length) + ' 个非图片文件');
+        }
+        if (imgs.length > 200) {
+          toast('文件夹里有 ' + imgs.length + ' 张图片，可能较慢，建议分批处理');
+        }
+        loadFiles(imgs);
+      });
+    }
 
     $('pageStrip').addEventListener('click', function (e) {
       var skip = e.target.closest('[data-skip]');
