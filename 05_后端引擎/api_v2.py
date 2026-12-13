@@ -4,16 +4,26 @@
 - POST /api/v2/process       融合处理（同步返回图片 + JSON 元数据）
 - POST /api/v2/process/json  融合处理（仅返回 JSON 元数据，便于测试决策）
 - POST /api/v2/detect        智能识别：分析框选区域内容类型并推荐修复方式
-- GET  /api/v2/engines       查看引擎状态与回退顺序
+- POST /api/v2/batch/process 批量融合处理（多图，逐图隔离，JSON 或 ZIP 返回）
+- POST /api/v2/batch/detect  批量识别诊断（先识别→再处理）
+- GET  /api/v2/engines       查看引擎状态、回退顺序与批量端点说明
 - GET  /api/v2/templates     查看已注册的水印模板
 - POST /api/v2/templates     注册固定水印模板（供 Alpha 无损引擎使用）
+
+批量端点设计原则：逐图复用 ``process_fusion`` 的同一条流水线（_build_context +
+Orchestrator + strict_box 合成），因此与单图输出逐字节一致；单图失败被隔离，
+不影响同批其他图片。所有参数（framework/prompt/strength/...）为整批共享，
+只有 rects 支持按图配置。
 """
 
+import base64
 import io
 import json
 import math
+import os
 import re
 import time
+import zipfile
 
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import JSONResponse, Response
@@ -260,6 +270,64 @@ def _parse_rects(rects: str, *, allow_empty: bool = False) -> tuple[list[dict] |
     return cleaned, None
 
 
+def _parse_batch_rects(rects: str, filenames: list[str]) -> tuple[list[str], str | None]:
+    """解析批量水印框，返回与上传图片一一对应的 rects JSON 字符串列表。
+
+    支持三种输入格式（与 HTML/小程序端的"同流程批量"约定一致）：
+
+    1. **按文件名分组**（对象）：``{"a.png":[{"x":1,"y":2,"w":3,"h":4}], "b.png":[...]}``
+       —— 未列出的图片使用空框 ``[]``（即不改动，仍走同一流水线）。文件名
+       匹配同时接受客户端上传的原始名与 ``basename``（去掉路径前缀）。
+    2. **按上传顺序分组**（数组的数组）：``[[{...},...], [{...},...]]``
+       —— 第 i 组对应第 i 张上传图片；组数不足时后续图片用空框，多余组忽略。
+    3. **单一框组应用到所有图片**（对象数组）：``[{"x":1,"y":2,"w":3,"h":4}]``
+       —— 适合同版式批量（所有图片水印位置一致），每张图都用同一组框。
+
+    空字符串 / ``[]`` 表示整批都不指定框。每组都会再经 ``_parse_rects`` 校验，
+    任一组合法性错误会让整批请求返回 400（不进入处理阶段）。
+
+    Returns:
+        (per_image_rects, error): 长度为 len(filenames) 的 JSON 字符串列表，
+        或 (空列表, 错误信息)。
+    """
+    n = len(filenames)
+    if not rects or not rects.strip():
+        return ["[]"] * n, None
+    try:
+        data = json.loads(rects)
+    except (json.JSONDecodeError, TypeError):
+        return [], "rects 不是合法 JSON"
+
+    per_image: list[str]
+    if isinstance(data, dict):
+        names = {name: name for name in filenames}
+        per_image = []
+        for name in filenames:
+            group = data.get(names[name], data.get(os.path.basename(name), []))
+            per_image.append(json.dumps(group if isinstance(group, list) else [], ensure_ascii=False))
+    elif isinstance(data, list):
+        if not data:
+            per_image = ["[]"] * n
+        elif all(isinstance(g, list) for g in data):
+            # 格式 2：按上传顺序分组（注意空数组 [] 也是 list，属于此格式）
+            per_image = [
+                json.dumps(data[i] if i < len(data) else [], ensure_ascii=False)
+                for i in range(n)
+            ]
+        else:
+            # 格式 3：单一框组应用到所有图片
+            group_json = json.dumps(data, ensure_ascii=False)
+            per_image = [group_json] * n
+    else:
+        return [], "rects 必须是对象（按文件名）或数组（按顺序 / 单一框组）"
+
+    for i, group_json in enumerate(per_image):
+        _, err = _parse_rects(group_json, allow_empty=True)
+        if err:
+            return [], f"rects[{filenames[i]}]: {err}"
+    return per_image, None
+
+
 @router.get("/engines")
 def get_engines():
     return {
@@ -285,10 +353,270 @@ def get_engines():
             {"value": "ai", "name": "AI 智能修复", "badge": "高质量",
              "desc": "检测水印后用大模型重建背景，复杂照片/大水印效果最好，需安装模型。",
              "best_for": "复杂纹理、大面积水印"},
-            {"value": "opencv", "name": "极速修复", "badge": "秒级",
-             "desc": "零依赖、秒级完成，并支持木纹等重复纹理的自然融合。",
-             "best_for": "纯色/渐变/重复纹理背景"},
+        {"value": "opencv", "name": "极速修复", "badge": "秒级",
+         "desc": "零依赖、秒级完成，并支持木纹等重复纹理的自然融合。",
+         "best_for": "纯色/渐变/重复纹理背景"},
         ],
+        # 批量端点说明：与单图共用同一条流水线，逐图隔离异常
+        "batch_endpoints": [
+            {"path": "/api/v2/batch/process", "method": "POST",
+             "desc": "多图批量修复；逐图复用 /process 流水线，单图失败不影响其他图。",
+             "params": "files[] + 共享 framework/prompt/strength/enhance/authorized/"
+                       "strict_box/effect + rects（按文件名对象 / 按顺序分组数组 / 单一框组）",
+             "output": "format=json 返回逐图结果；format=zip 返回 01.png/02.png... 打包 ZIP"},
+            {"path": "/api/v2/batch/detect", "method": "POST",
+             "desc": "批量识别诊断（先识别→再处理），复用 detect_faint_watermark。",
+             "params": "files[] + rects（格式同上）",
+             "output": "逐图 faint_ratio/stroke_ratio/overlap_ratio/建议 framework"},
+        ],
+    }
+
+
+def _json_from_response(resp: Response) -> dict:
+    """从端点返回的 Response/JSONResponse 中安全解析 JSON body。"""
+    body = getattr(resp, "body", b"") or b""
+    if isinstance(body, bytes):
+        body = body.decode("utf-8", errors="replace")
+    try:
+        parsed = json.loads(body)
+        return parsed if isinstance(parsed, dict) else {"detail": parsed}
+    except (json.JSONDecodeError, TypeError):
+        return {"message": body[:300]}
+
+
+def _meta_from_response(resp: Response) -> dict:
+    """把单图 /process 的响应头还原成批量结果里的 meta 结构。"""
+    h = resp.headers
+    meta: dict = {
+        "task_id": h.get("X-Task-Id"),
+        "framework": h.get("X-Framework-Used"),
+        "effect": h.get("X-Effect-Used"),
+        "strict_box": h.get("X-Strict-Box"),
+        "lossless": h.get("X-Lossless"),
+        "elapsed_ms": h.get("X-Elapsed-Ms"),
+    }
+    for key, header in (("prompt_intent", "X-Prompt-Intent"), ("trace", "X-Trace")):
+        raw = h.get(header)
+        if raw:
+            try:
+                meta[key] = json.loads(raw)
+            except (json.JSONDecodeError, TypeError):
+                meta[key] = raw
+    return meta
+
+
+@router.post("/batch/process")
+async def batch_process(
+    files: list[UploadFile] = File(..., description="多张原始图片（同名字段 files）"),
+    rects: str = Form("", description="水印框 JSON：按文件名对象 / 按顺序分组数组 / 单一框组（见 docstring）"),
+    framework: str = Form("smart", description="smart | texture | average | text | faint | prompt（整批共享）"),
+    prompt: str = Form("", description="提示词（整批共享）"),
+    strength: int = Form(2),
+    enhance: bool = Form(True),
+    face: bool = Form(False),
+    authorized: bool = Form(False, description="是否确认有权处理（未授权整批拒绝）"),
+    prefer_engine: str = Form("auto"),
+    strict_quality: bool = Form(False),
+    strict_box: bool = Form(True, description="仅把框内修复像素写回原图"),
+    effect: str = Form("inpaint", description="inpaint | contour（兼容旧值 sketch）"),
+    polygon: str = Form("", description="轮廓去除用：闭合轮廓点 JSON [[[x,y],...]]（整批共享）"),
+    format: str = Form("json", description="json（逐图结果） | zip（01.png/02.png... 打包）"),
+    include_image: bool = Form(False, description="json 模式下是否在每项附带 image_base64"),
+):
+    """批量图片修复：多图共享参数，逐图复用单图 /process 流水线，逐图隔离异常。
+
+    实现说明（与单图完全一致，不另写算法）：
+    - 每张图都直接调用 ``process_fusion``，因此 ``_build_context``、引擎回退、
+      ``strict_box`` 合成、framework 语义、输出编码与单图逐字节一致。
+    - 每张图的 ``run_in_threadpool`` 由 ``process_fusion`` 内部完成，不阻塞事件循环。
+    - 未授权（authorized=False）整批以 422 拒绝，错误结构与 ``/process`` 相同。
+    - 单图失败（坏图 / 引擎失败 / 参数非法）被隔离为 status=failed 条目，
+      其他图继续处理。
+
+    ``rects`` 支持三种格式（详见 ``_parse_batch_rects``）：
+    1. 按文件名：``{"a.png":[{"x":10,"y":10,"w":50,"h":20}], "b.png":[...]}``
+    2. 按上传顺序分组：``[[{"x":10,"y":10,"w":50,"h":20}], [...]]``
+    3. 单一框组应用到所有图片：``[{"x":10,"y":10,"w":50,"h":20}]``
+
+    Returns:
+        format=json：``{"ok":true,"count":N,"succeeded":M,"failed":K,
+        "results":[{"index":i,"filename":...,"status":...,"engine_used":...,
+        "meta":...,"error":...}, ...]}``
+        format=zip：``application/zip``，仅含成功图片 ``01.png``/``02.png``...
+        （按上传顺序编号，跳过失败项），响应头带 X-Batch-* 统计。
+    """
+    if not files:
+        return JSONResponse({"error": "至少需要上传一张图片"}, status_code=400)
+    if format not in ("json", "zip"):
+        return JSONResponse({"error": "format 仅支持 json | zip"}, status_code=400)
+
+    filenames = [f.filename or f"image_{i + 1}" for i, f in enumerate(files)]
+    # 合规校验前置：整批共享 authorized，未授权直接拒绝（结构与单图一致）。
+    if not authorized:
+        return _unauthorized_response(ProcessContext(authorized=False))
+
+    per_rects, rect_err = _parse_batch_rects(rects, filenames)
+    if rect_err:
+        return JSONResponse({"error": rect_err}, status_code=400)
+
+    results: list[dict] = []
+    zip_entries: list[tuple[str, bytes]] = []
+    for idx, (upload, filename, rect_json) in enumerate(zip(files, filenames, per_rects)):
+        item: dict = {"index": idx, "filename": filename}
+        try:
+            # 直接复用单图端点：全部参数显式传入，避免直接调用时拿到 Form 哨兵。
+            resp = await process_fusion(
+                file=upload,
+                rects=rect_json,
+                source_url=None,
+                watermark_type="auto",
+                template_id=None,
+                strength=strength,
+                enhance=enhance,
+                face=face,
+                authorized=True,
+                prefer_engine=prefer_engine,
+                strict_quality=strict_quality,
+                framework=framework,
+                prompt=prompt,
+                strict_box=strict_box,
+                effect=effect,
+                polygon=polygon,
+            )
+            status_code = getattr(resp, "status_code", 200)
+            if isinstance(resp, JSONResponse) or status_code != 200:
+                body = _json_from_response(resp)
+                item.update(
+                    status="failed",
+                    engine_used=None,
+                    meta={},
+                    error=body.get("error", body),
+                    http_status=status_code,
+                )
+            else:
+                item.update(
+                    status="succeeded",
+                    engine_used=resp.headers.get("X-Engine-Used") or None,
+                    meta=_meta_from_response(resp),
+                    error=None,
+                )
+                if format == "zip":
+                    zip_entries.append((f"{len(zip_entries) + 1:02d}.png", resp.body))
+                elif include_image:
+                    item["image_base64"] = base64.b64encode(resp.body).decode("ascii")
+        except Exception as e:  # 逐图隔离：任何未预期异常只影响当前图
+            item.update(
+                status="failed",
+                engine_used=None,
+                meta={},
+                error={"type": type(e).__name__, "code": "batch_item_error",
+                       "message": f"{type(e).__name__}: {e}"},
+            )
+        results.append(item)
+
+    succeeded = sum(1 for r in results if r["status"] == "succeeded")
+    failed = len(results) - succeeded
+
+    if format == "zip":
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for arcname, data in zip_entries:
+                zf.writestr(arcname, data)
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": 'attachment; filename="batch_result.zip"',
+                "X-Batch-Count": str(len(results)),
+                "X-Batch-Succeeded": str(succeeded),
+                "X-Batch-Failed": str(failed),
+                "Access-Control-Expose-Headers": "X-Batch-Count,X-Batch-Succeeded,X-Batch-Failed",
+            },
+        )
+
+    return {"ok": True, "count": len(results), "succeeded": succeeded,
+            "failed": failed, "results": results}
+
+
+def _detect_one(
+    image: Image.Image,
+    rect: dict,
+) -> dict:
+    """同步执行单图识别诊断（供线程池调用，不阻塞事件循环）。"""
+    faint = OpenCVEngine.detect_faint_watermark(image, rect)
+    content = OpenCVEngine.detect_content(image, rect)
+    # 组合建议：命中浅灰水印优先 faint；否则按背景类型给出修复框架。
+    if faint.get("has_faint"):
+        suggest = "faint"
+    else:
+        suggest = {
+            "solid": "smart", "gradient": "smart", "texture": "texture", "photo": "smart",
+        }.get(content.get("type"), "smart")
+    return {
+        "faint_ratio": faint.get("faint_ratio", 0.0),
+        "stroke_ratio": faint.get("stroke_ratio", 0.0),
+        "overlap_ratio": faint.get("overlap_ratio", 0.0),
+        "has_faint": faint.get("has_faint", False),
+        "suggest_framework": suggest,
+        "faint": faint,
+        "content_type": content.get("type"),
+        "content_label": content.get("label"),
+        "content": content,
+    }
+
+
+@router.post("/batch/detect")
+async def batch_detect(
+    files: list[UploadFile] = File(..., description="多张原始图片（同名字段 files）"),
+    rects: str = Form("", description="水印框 JSON，格式同 /batch/process"),
+):
+    """批量识别诊断（先识别→再处理）：复用 detect_faint_watermark，逐图隔离异常。
+
+    每张图取自己的第一个框做诊断（无框时退化为整图右下角区域，与
+    ``tools/batch_xhs_removal.py`` 的自动定位口径一致），返回
+    faint_ratio / stroke_ratio / overlap_ratio / 建议 framework，供调用方
+    决定批量处理时使用的 framework（例如 ``suggest_framework=faint``）。
+
+    识别仅需读图、不改动内容，因此与单图 /detect 一样不要求 authorized。
+    """
+    if not files:
+        return JSONResponse({"error": "至少需要上传一张图片"}, status_code=400)
+
+    filenames = [f.filename or f"image_{i + 1}" for i, f in enumerate(files)]
+    per_rects, rect_err = _parse_batch_rects(rects, filenames)
+    if rect_err:
+        return JSONResponse({"error": rect_err}, status_code=400)
+
+    results: list[dict] = []
+    for idx, (upload, filename, rect_json) in enumerate(zip(files, filenames, per_rects)):
+        item: dict = {"index": idx, "filename": filename}
+        try:
+            raw = await upload.read()
+            image = Image.open(io.BytesIO(raw)).convert("RGB")
+            rect_list, rerr = _parse_rects(rect_json, allow_empty=True)
+            if rerr:
+                item.update(status="failed", error={"code": "invalid_rects", "message": rerr})
+                results.append(item)
+                continue
+            if rect_list:
+                rect = rect_list[0]
+            else:
+                rect = {"x": int(image.width * 0.55), "y": int(image.height * 0.80),
+                        "w": int(image.width * 0.45), "h": int(image.height * 0.20)}
+            diag = await run_in_threadpool(_detect_one, image, rect)
+            item.update(status="succeeded", rect=rect, **diag)
+        except Exception as e:
+            item.update(
+                status="failed",
+                error={"type": type(e).__name__, "code": "detect_failed",
+                       "message": f"{type(e).__name__}: {e}"},
+            )
+        results.append(item)
+
+    return {
+        "ok": True,
+        "count": len(results),
+        "results": results,
     }
 
 
