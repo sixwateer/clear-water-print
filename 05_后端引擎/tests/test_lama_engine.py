@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw
 sys.path.insert(0, r"D:\去水印\05_后端引擎")
 
 from engines.lama_engine import LamaEngine  # noqa: E402
+from pipeline.exceptions import InpaintingError  # noqa: E402
 
 
 def make_text_on_texture(W=300, H=300):
@@ -67,20 +68,37 @@ class TestLamaEngine(unittest.TestCase):
         # 这里不强断言，仅验证不抛异常
         self.assertIsInstance(eng.available, bool)
 
-    def test_empty_rect_returns_input(self):
+    def test_empty_rect_raises_recoverable_error(self):
+        """空框必须显式失败，不能静默返回原图被当成成功。"""
         eng = LamaEngine()
         eng._model = _FakeLama()  # 直接注入假模型，绕过 _load
-        res = eng.inpaint(self.im, [], strength=2, enhance=False)
-        self.assertEqual(res.image, self.im)
-        self.assertIn("error", res.meta)
+        with self.assertRaises(InpaintingError) as ctx:
+            eng.inpaint(self.im, [], strength=2, enhance=False)
+        self.assertIn("没有有效水印框", ctx.exception.message)
+        self.assertEqual(ctx.exception.code, "inpainting_failed")
 
-    def test_no_stroke_returns_input(self):
+    def test_no_stroke_raises_recoverable_error(self):
         # 纯背景无白字
         clean = Image.new("RGB", (300, 300), (80, 80, 80))
         eng = LamaEngine()
         eng._model = _FakeLama()
-        res = eng.inpaint(clean, self.rect, strength=2, enhance=False)
-        self.assertIn("error", res.meta)
+        with self.assertRaises(InpaintingError) as ctx:
+            eng.inpaint(clean, self.rect, strength=2, enhance=False)
+        self.assertIn("未检测到水印笔画", ctx.exception.message)
+        self.assertEqual(ctx.exception.code, "inpainting_failed")
+
+    def test_inference_failure_raises_recoverable_error(self):
+        class _Broken:
+            def __call__(self, image, mask):
+                raise RuntimeError("fake model crash")
+
+        eng = LamaEngine()
+        eng._model = _FakeLama()  # 先通过 _load 分支
+        eng._model = _Broken()
+        with self.assertRaises(InpaintingError) as ctx:
+            eng.inpaint(self.im, self.rect, strength=2, enhance=False)
+        self.assertIn("推理失败", ctx.exception.message)
+        self.assertIsInstance(ctx.exception.cause, RuntimeError)
 
     def test_stroke_mask_and_writeback(self):
         eng = LamaEngine()

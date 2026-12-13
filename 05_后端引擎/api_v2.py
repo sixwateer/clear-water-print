@@ -17,6 +17,7 @@ import time
 
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from PIL import Image, ImageDraw
 
 try:
@@ -30,6 +31,7 @@ except ImportError:  # 无 OpenCV 时轮廓去除不可用（基础依赖已包�
     cv2 = None
 
 from pipeline.context import ProcessContext
+from pipeline.exceptions import UnauthorizedError
 from pipeline.orchestrator import OrchestratorConfig
 from pipeline.states import FALLBACK_ORDER
 from engine_registry import build_orchestrator, describe_engines
@@ -50,6 +52,29 @@ def _remember_task(task_id: str, info: dict) -> None:
     while len(_TASKS) > _TASK_LIMIT:
         oldest = next(iter(_TASKS))
         _TASKS.pop(oldest, None)
+
+
+def _unauthorized_response(ctx: ProcessContext) -> JSONResponse:
+    """与 Orchestrator._validate 的 UnauthorizedError 保持同一结构/状态码。"""
+    err = UnauthorizedError("未确认授权：请确认对此内容拥有处理权或已获授权").to_dict()
+    payload = {
+        "task_id": ctx.task_id,
+        "status": "failed",
+        "engine_used": None,
+        "lossless": False,
+        "elapsed_ms": ctx.elapsed_ms,
+        "trace": ctx.trace,
+        "error": err,
+        "meta": {},
+    }
+    _remember_task(ctx.task_id, {"status": "failed", "error": err})
+    return JSONResponse(payload, status_code=422)
+
+
+def _run_pipeline(ctx: ProcessContext, strict_quality: bool):
+    """同步执行编排器：由 async 端点放进线程池，避免阻塞事件循环。"""
+    orch = build_orchestrator(OrchestratorConfig(strict_quality=strict_quality))
+    return orch.process(ctx)
 
 
 router = APIRouter(prefix="/api/v2", tags=["fusion-v2"])
@@ -375,7 +400,8 @@ async def _build_context(
         source_url=source_url,
         watermark_type=watermark_type,
         template_id=template_id,
-        rects=rect_list,
+        rects=list(rect_list),
+        user_rects=list(rect_list),
         strength=strength,
         enhance=enhance,
         face=face,
@@ -415,6 +441,11 @@ async def process_fusion(
     if err:
         return err
 
+    # 合规校验统一前置：contour 分支不经过 Orchestrator，必须在这里拒绝未授权请求。
+    # 结构与状态码与 Orchestrator._validate 抛出的 UnauthorizedError 保持一致。
+    if not ctx.authorized:
+        return _unauthorized_response(ctx)
+
     # 轮廓去除还原：不走进修复流水线，直接对闭合轮廓内做 inpainting，
     # 用周边衣服/背景色还原；effect=sketch 为旧前端兼容值
     if effect in ("contour", "sketch"):
@@ -431,8 +462,11 @@ async def process_fusion(
         line_mode = fw_used if fw_used in ("smart", "average", "texture") else "smart"
         t0 = time.time()
         try:
-            restored = polygon_inpaint(ctx.image, polys, mode=line_mode,
-                                       iters=CONFIG_ITERS.get(strength, 320))
+            # 轮廓修复是逐像素 Python 循环，必须离开事件循环线程。
+            restored = await run_in_threadpool(
+                polygon_inpaint, ctx.image, polys,
+                mode=line_mode, iters=CONFIG_ITERS.get(strength, 320),
+            )
         except Exception as e:
             return JSONResponse({"error": f"线条去除失败: {e}"}, status_code=500)
         elapsed = (time.time() - t0) * 1000
@@ -458,8 +492,7 @@ async def process_fusion(
 
     _TASKS[ctx.task_id]["status"] = "processing"
     try:
-        orch = build_orchestrator(OrchestratorConfig(strict_quality=strict_quality))
-        result = orch.process(ctx)
+        result = await run_in_threadpool(_run_pipeline, ctx, strict_quality)
     except Exception as e:  # 兜底：编排器本身异常也要落库并给可操作响应
         _remember_task(ctx.task_id, {
             "status": "failed", "error": f"{type(e).__name__}: {e}",
@@ -484,9 +517,11 @@ async def process_fusion(
         )
 
     framework_used, prompt_info = resolve_framework(framework, prompt)
-    strict_applied = bool(strict_box and ctx.image is not None and ctx.rects)
+    # strict_box 的写回边界永远是用户原始框，不能被 AI 检测框扩大。
+    user_rects = getattr(ctx, "user_rects", None) or ctx.rects
+    strict_applied = bool(strict_box and ctx.image is not None and user_rects)
     if strict_applied:
-        result.image = compose_strict(ctx.image, result.image, ctx.rects)
+        result.image = compose_strict(ctx.image, result.image, user_rects)
 
     _remember_task(ctx.task_id, {
         "status": result.status,
@@ -547,8 +582,7 @@ async def process_fusion_json(
     if err:
         return err
     try:
-        orch = build_orchestrator(OrchestratorConfig(strict_quality=strict_quality))
-        result = orch.process(ctx)
+        result = await run_in_threadpool(_run_pipeline, ctx, strict_quality)
     except Exception as e:
         _remember_task(ctx.task_id, {
             "status": "failed", "error": f"{type(e).__name__}: {e}",
@@ -559,9 +593,10 @@ async def process_fusion_json(
         )
     _remember_task(ctx.task_id, {"status": result.status, "error": result.error})
     framework_used, prompt_info = resolve_framework(framework, prompt)
-    strict_applied = bool(strict_box and ctx.image is not None and ctx.rects)
+    user_rects = getattr(ctx, "user_rects", None) or ctx.rects
+    strict_applied = bool(strict_box and ctx.image is not None and user_rects)
     if strict_applied and result.image is not None:
-        result.image = compose_strict(ctx.image, result.image, ctx.rects)
+        result.image = compose_strict(ctx.image, result.image, user_rects)
     payload = result.to_dict()
     payload["framework"] = framework_used
     payload["prompt_intent"] = prompt_info["intent"]

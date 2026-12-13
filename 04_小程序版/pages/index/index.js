@@ -908,6 +908,7 @@ Page({
     });
     let loaded = 0;
     const done = function () {
+      // 读取失败（width<=0）的图不能留在批量列表里：否则第 0 页可能是 0 宽画布。
       const valid = list.filter(function (it) { return it.width > 0 && it.height > 0; });
       if (!valid.length) {
         wx.showToast({ title: '图片读取失败，请重试', icon: 'none' });
@@ -915,7 +916,7 @@ Page({
       }
       that._batchBoxN = null;
       that.setData({
-        batchMode: true, batchImages: list, batchIndex: 0,
+        batchMode: true, batchImages: valid, batchIndex: 0,
         batchResults: [], batchProgress: '', batchBusy: false
       }, function () { that._batchShowPage(0); });
     };
@@ -984,7 +985,13 @@ Page({
     const that = this;
     const list = this.data.batchImages || [];
     if (!list.length) return;
-    const i = Math.max(0, Math.min(list.length - 1, idx));
+    let i = Math.max(0, Math.min(list.length - 1, idx));
+    // 兜底：即使调用方传入了失败项，也定位到第一张有尺寸的图。
+    if (!list[i] || !list[i].width || !list[i].height) {
+      const firstValid = list.findIndex(function (it) { return it.width > 0 && it.height > 0; });
+      if (firstValid < 0) return;
+      i = firstValid;
+    }
     const item = list[i];
     this._img = null;      // 新图必须重建画布缓存
     this._preview = null;

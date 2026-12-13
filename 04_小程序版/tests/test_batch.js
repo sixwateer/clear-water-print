@@ -225,5 +225,34 @@ check('页面：批量选图入口 count=9、翻页同步框、跳过、进度�
   assert.strictEqual(c.data.batchResults[2], '', '跳过页无结果');
 });
 
+// ---------- 7) 首图读取失败：过滤无效项，不再停留在 0 宽画布 ----------
+check('批量：某张图读取失败时被过滤，首屏定位到有效图', function () {
+  const wx = baseWx();
+  let toast = '';
+  wx.showToast = function (o) { toast = o.title; };
+  wx.chooseMedia = function (o) {
+    o.success({ tempFiles: [
+      { tempFilePath: '/tmp/bad.png' },
+      { tempFilePath: '/tmp/good1.png' },
+      { tempFilePath: '/tmp/good2.png' }
+    ] });
+  };
+  wx.getImageInfo = function (o) {
+    if (o.src.indexOf('bad') >= 0) { o.fail({ errMsg: 'getImageInfo:fail' }); return; }
+    const n = o.src.indexOf('good1') >= 0 ? 1 : 2;
+    o.success({ width: 100 * n, height: 50 * n });
+  };
+  const c = loadPage(wx);
+  c.chooseBatch();
+
+  assert.strictEqual(c.data.batchImages.length, 2, '失败图应被过滤');
+  assert.strictEqual(c.data.batchImages.some(function (it) { return it.width <= 0; }), false);
+  assert.strictEqual(c.data.batchIndex, 0);
+  assert.strictEqual(c.data.imagePath, '/tmp/good1.png', '首屏应是第一张有效图');
+  assert.strictEqual(c.data.displayW, 100, '首屏画布宽度有效');
+  assert.strictEqual(c.data.displayH, 50, '首屏画布高度有效');
+  assert.strictEqual(toast, '', '仍有有效图时不应报“图片读取失败”');
+});
+
 console.log('\n合计 ' + (pass + fail) + ' 项，PASS ' + pass + '，FAIL ' + fail);
 process.exit(fail ? 1 : 0);

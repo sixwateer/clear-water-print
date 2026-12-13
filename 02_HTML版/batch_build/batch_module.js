@@ -268,13 +268,8 @@
     });
     if (same) return;
     B.canonical = next;
-    // 框变了，之前的结果作废
-    if (B.pages.some(function (q) { return q.resultPng; })) {
-      B.pages.forEach(function (q) { q.resultPng = null; });
-      B.confirmed = false; syncExportGate();
-      toast('框已更新，请重新开始批量修复');
-    }
-    updateRunBtn();
+    // 框变了，之前的结果作废（统一走 invalidateResults）
+    invalidateResults();
   }
 
   function rectsForPage(p) {
@@ -369,12 +364,15 @@
           try {
             var cv = await decodeToCanvas(p.png);
             var out = await repairPageCanvas(cv, rectsForPage(p));
-            p.resultPng = out.toDataURL(fmtMime(), fmtQuality());
+            // M4：编码格式在生成时锁定，导出阶段不得再读当前 fmtSel
+            var mime = fmtMime();
+            p.resultPng = out.toDataURL(mime, fmtQuality());
+            p.resultMime = mime;
             cv.width = cv.height = 0; out.width = out.height = 0;
           } catch (e) {
             console.error('第 ' + (i + 1) + ' 页处理失败', e);
             failed.push(i + 1);
-            p.resultPng = null;
+            p.resultPng = null; p.resultMime = null;
           }
           done++;
           setProgress(done, queue.length, '正在处理第 ' + (i + 1) + '/' + B.pages.length + ' 页');
@@ -494,7 +492,7 @@
     var c = B.cands[i]; if (!c) return;
     B.canonical = B.canonical.concat([{ x: c.x, y: c.y, w: c.w, h: c.h }]);
     S.rects = canonicalToStage();
-    draw(); updateRunBtn();
+    draw(); invalidateResults();
     toast('已采用「' + c.name + '」候选框');
   }
 
@@ -632,6 +630,7 @@
 
   async function exportZip(silent) {
     if (!silent && !B.confirmed) throw new Error('请先预览并点「预览满意，启用导出」');
+    assertReadyToExport();   // M2：失败页不得静默以原图混入 ZIP
     if (!window.JSZip) throw new Error('JSZip 未加载');
     var list = B.pages.filter(function (p) { return p.resultPng || p.skipped; });
     if (!list.length) throw new Error('还没有可导出的页面');
@@ -652,10 +651,12 @@
 
     try {
       var zip = new JSZip();
-      var ext = fmtMime() === 'image/jpeg' ? 'jpg' : 'png';
       B.pages.forEach(function (p, i) {
         var src = p.resultPng || p.png;   // 跳过页导出原图
         if (!src) return;
+        // M4：用生成结果时锁定的 MIME；跳过页是原始 PNG。不再读取当前 fmtSel。
+        var mime = p.resultMime || (src.indexOf('data:image/jpeg') === 0 ? 'image/jpeg' : 'image/png');
+        var ext = mime === 'image/jpeg' ? 'jpg' : 'png';
         zip.file(pad2(i + 1) + '.' + ext, dataURLToU8(src));
       });
       var blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
@@ -672,6 +673,7 @@
 
   async function exportPdf(silent) {
     if (!silent && !B.confirmed) throw new Error('请先预览并点「预览满意，启用导出」');
+    assertReadyToExport();   // M2：失败页不得静默以原图混入 PDF
     if (!window.PDFLib) throw new Error('pdf-lib 未加载');
     var dpi = +($('dpiSel') && $('dpiSel').value) || DPI_DEFAULT;
     if (!silent && B.exporting) return null;
@@ -750,7 +752,7 @@
     var i = +$('tplSel').value;
     if (isNaN(i) || !B.tpl[i]) { toast('先选一个模板'); return; }
     B.canonical = B.tpl[i].rects.map(function (r) { return { x: r.x, y: r.y, w: r.w, h: r.h }; });
-    S.rects = canonicalToStage(); draw(); updateRunBtn();
+    S.rects = canonicalToStage(); draw(); invalidateResults();
     toast('已套用模板「' + B.tpl[i].name + '」');
   }
 
@@ -766,9 +768,38 @@
     btn.disabled = !ready;
   }
 
+  // M2：只有「所有非跳过页都有结果」才算可导出；任一页失败都不得放行
+  function pendingPages() {
+    return B.pages.filter(function (p) { return !p.skipped && !p.resultPng; });
+  }
+  function allPagesReady() {
+    return B.pages.length > 0 && pendingPages().length === 0;
+  }
+  function assertReadyToExport() {
+    var n = pendingPages().length;
+    if (n) {
+      var err = new Error('有 ' + n + ' 页未成功修复，请重试或标记跳过后再导出');
+      err.code = 'PAGES_PENDING';
+      throw err;
+    }
+  }
+  // 框变化 / 套模板 / 采纳候选框后：作废旧结果，流程退回预览待确认。
+  // 还没有结果时调用是无害的：只同步闸门，不改流程状态、不提示。
+  function invalidateResults() {
+    var had = B.pages.some(function (p) { return !!p.resultPng; });
+    B.confirmed = false;
+    B.pages.forEach(function (p) { p.resultPng = null; p.resultMime = null; });
+    syncExportGate();
+    updateRunBtn();
+    if (!had) return false;
+    if (window.__JX_FLOW_SET) window.__JX_FLOW_SET('preview');
+    toast('框已更新，请重新开始批量修复');
+    return true;
+  }
+
   // 导出闸门：结果生成后先只给“确认”按钮，确认后才出现 ZIP / PDF
   function syncExportGate() {
-    var hasResult = B.pages.some(function (p) { return !!p.resultPng; });
+    var hasResult = allPagesReady();
     var canExport = B.confirmed && hasResult && !B.exporting;
     var exp = $('batchExport'), cf = $('batchConfirm');
     if (exp) exp.style.display = canExport || (B.confirmed && hasResult) ? 'flex' : 'none';
@@ -939,7 +970,10 @@
 
     $('btnBatchRun').addEventListener('click', runBatch);
     $('btnBatchConfirm').addEventListener('click', function () {
-      if (!B.pages.some(function (p) { return !!p.resultPng; })) { toast('还没有可导出的结果'); return; }
+      if (!allPagesReady()) {
+        toast('有 ' + pendingPages().length + ' 页未成功修复，请重试或标记跳过后再确认');
+        return;
+      }
       B.confirmed = true;
       syncExportGate();
       // 批量确认不改变单图下载按钮状态，避免误下载上一张单图结果
@@ -1023,8 +1057,15 @@
     },
     setCanonical: function (rects) {
       B.canonical = rects.map(function (r) { return { x: r.x, y: r.y, w: r.w, h: r.h }; });
-      S.rects = canonicalToStage(); draw(); updateRunBtn();
+      S.rects = canonicalToStage(); draw(); invalidateResults();
       return B.canonical.length;
+    },
+    // 测试入口：模拟某页处理失败（例如 AI 推理异常回退失败）
+    failPage: function (i) {
+      var p = B.pages[i]; if (!p) return false;
+      p.resultPng = null; p.resultMime = null;
+      B.confirmed = false; syncExportGate();
+      return true;
     },
     setSkip: function (i, v) { B.pages[i].skipped = !!v; renderStrip(); },
     candidates: function () { return detectCandidatesFromCanvas(baseImage); },
@@ -1051,7 +1092,8 @@
     gateInfo: function () {
       return {
         confirmed: B.confirmed,
-        hasResult: B.pages.some(function (p) { return !!p.resultPng; }),
+        hasResult: allPagesReady(),
+        pending: pendingPages().length,
         exportDisplay: $('batchExport') ? $('batchExport').style.display : 'no-el',
         confirmDisplay: $('batchConfirm') ? $('batchConfirm').style.display : 'no-el'
       };

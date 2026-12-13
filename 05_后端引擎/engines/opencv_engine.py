@@ -421,10 +421,12 @@ class OpenCVEngine(BaseEngine):
                 strokes = cv2.dilate(strokes, np.ones((3, 3), np.uint8), iterations=1)
                 fine = np.zeros((h, w), np.uint8)
                 fine[y1:y2, x1:x2] = strokes
-                out = cv2.inpaint(bgr, fine, 3, cv2.INPAINT_TELEA)
+                # 从累积的 out 继续修复，否则后一个框会把前一个框的结果回滚到原图。
+                out = cv2.inpaint(out, fine, 3, cv2.INPAINT_TELEA)
                 used = "stroke" if used == "coons" else used + "+stroke"
             else:
-                out[y1:y2, x1:x2] = self._smooth_fill(bgr, x1, y1, x2, y2)
+                # 同上：边界取样也用累积结果，避免多框顺序影响最终输出。
+                out[y1:y2, x1:x2] = self._smooth_fill(out, x1, y1, x2, y2)
                 used = "coons" if used == "coons" else used + "+coons"
         return out, used
 

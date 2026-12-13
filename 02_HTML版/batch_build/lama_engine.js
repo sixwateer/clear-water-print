@@ -460,16 +460,20 @@
 
     inpaint: function (src, rectsPx) {
       var self = this;
+      // 笔画级 mask 只取决于输入像素，先做预检：空 mask（深色水印）直接失败并回退，
+      // 不依赖模型是否已加载（自动化测试可在无模型环境验证该分支）。
+      var prep;
+      try { prep = self._buildMask(src, rectsPx); }
+      catch (e) { return Promise.reject(e); }
       if (!self._ready || !self._state || !self._sessionBackend) {
         var e = new Error('AI 模型尚未加载或不可用');
         e.code = 'NOT_LOADED';
         return Promise.reject(e);
       }
-      return self._doInpaint(src, rectsPx);
+      return self._doInpaint(prep);
     },
 
-    _doInpaint: async function (src, rectsPx) {
-      var self = this;
+    _buildMask: function (src, rectsPx) {
       var imgData = toImageData(src);
       var W = imgData.width, H = imgData.height;
       var data = imgData.data;
@@ -513,6 +517,23 @@
       });
       mask = dilated;
 
+      // M3：深色水印（灰度 <= STROKE_THRESH）在浅底/深底上都没有亮笔画，
+      // 膨胀后仍为空；此时 tiles=0，若不抛错会原样返回却提示「修复完成」。
+      var masked = 0;
+      for (var mi = 0; mi < mask.length; mi++) if (mask[mi]) masked++;
+      if (!masked) {
+        var noStroke = new Error('未检测到亮色水印笔画（深色水印请改用智能修复）');
+        noStroke.code = 'NO_STROKES';
+        throw noStroke;
+      }
+      return { imgData: imgData, rects: rects, mask: mask };
+    },
+
+    _doInpaint: async function (prep) {
+      var self = this;
+      var imgData = prep.imgData, rects = prep.rects, mask = prep.mask;
+      var W = imgData.width, H = imgData.height;
+      var data = imgData.data;
       var rois = computeRois(rects, W, H);
       var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       var tiles = 0;

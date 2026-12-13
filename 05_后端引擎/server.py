@@ -48,6 +48,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from PIL import Image
 
 from engines import OpenCVEngine
@@ -149,7 +150,9 @@ async def inpaint(
             chosen = engine
 
         eng = ENGINES[chosen]
-        result = eng.inpaint(
+        # 引擎修复是 CPU 密集同步调用，放进线程池避免阻塞事件循环。
+        result = await run_in_threadpool(
+            eng.inpaint,
             image=image,
             rects=rect_list,
             strength=strength,

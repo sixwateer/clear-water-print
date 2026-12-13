@@ -24,7 +24,9 @@ class ProcessContext:
     source_url: str | None = None               # 分享链接（引擎 A 输入）
     watermark_type: str = "auto"                # auto | template | generic
     template_id: str | None = None              # 指定水印模板（Alpha 引擎）
-    rects: list[dict] = field(default_factory=list)  # 水印框（原图坐标）
+    rects: list[dict] = field(default_factory=list)  # 当前引擎使用的框（可能被检测结果改写）
+    user_rects: list[dict] = field(default_factory=list)  # 用户原始框：strict_box 写回边界，永不被检测覆盖
+    detected_rects: list[dict] = field(default_factory=list)  # AI 检测框（仅诊断用，不参与 strict 写回）
     strength: int = 2
     enhance: bool = True
     face: bool = False

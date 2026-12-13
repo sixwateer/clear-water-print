@@ -30,7 +30,19 @@ function averageFill(data, W, H, x, y, w, h, pad) {
   };
   for (let i = -pad; i < w + pad; i++) { pick(x + i, y - pad); pick(x + i, y + h + pad - 1); }
   for (let j = -pad; j < h + pad; j++) { pick(x - pad, y + j); pick(x + w + pad - 1, y + j); }
-  r /= n || 1; g /= n || 1; b /= n || 1;
+  if (n === 0) {
+    // 整图/超大贴边框：框外没有任何有效背景样本。退而取框内边缘像素均值，
+    // 绝不能用 0 填充（会得到纯黑块）。边缘像素即使含水印也比纯黑更接近原图。
+    r = 0; g = 0; b = 0; n = 0;
+    const take = (sx, sy) => {
+      const i = (sy * W + sx) * 4;
+      r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+    };
+    for (let xx = x; xx < x + w; xx++) { take(xx, y); take(xx, y + h - 1); }
+    for (let yy = y; yy < y + h; yy++) { take(x, yy); take(x + w - 1, yy); }
+    if (n === 0) return; // 理论上不可达（w/h 已校验 > 0），保底不写黑像素
+  }
+  r /= n; g /= n; b /= n;
   for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) {
     const i = (yy * W + xx) * 4;
     data[i] = r; data[i + 1] = g; data[i + 2] = b;

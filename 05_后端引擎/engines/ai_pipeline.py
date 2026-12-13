@@ -232,7 +232,8 @@ class AIPipelineEngine(FusionEngine):
         ctx.log("step.detection", boxes=len(rects))
 
         # Step 2: 擦除
-        ctx.rects = rects  # 把检测框写回上下文供后续步骤使用
+        # 检测框只写入诊断字段；ctx.rects 保留用户原始框，供 API 层 strict_box 精确写回。
+        ctx.detected_rects = list(rects)
         try:
             inpaint_result = self.inpainting.run(ctx, rects)
         except InpaintingError:

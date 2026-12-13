@@ -29,6 +29,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from .base import BaseEngine, EngineResult
+from pipeline.exceptions import InpaintingError
 
 _MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
 
@@ -110,9 +111,8 @@ class LamaEngine(BaseEngine):
             if x2 > x1 and y2 > y1:
                 boxes.append((x1, y1, x2, y2))
         if not boxes:
-            return EngineResult(image=image, engine=self.name,
-                                elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
-                                meta={"error": "空框"})
+            # 抛可回退异常：调用方绝不能把“未处理原图”误当成修复成功。
+            raise InpaintingError("LaMA 未处理：没有有效水印框")
 
         # 笔画级 mask：白字（gray > 阈值），不做整框填充
         box_union = np.zeros((h, w), bool)
@@ -125,9 +125,7 @@ class LamaEngine(BaseEngine):
         mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), 1)
         mask = cv2.bitwise_and(mask, box_union.astype(np.uint8) * 255)
         if not mask.any():
-            return EngineResult(image=image, engine=self.name,
-                                elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
-                                meta={"error": "未检测到水印笔画"})
+            raise InpaintingError(f"LaMA 未处理：框内未检测到水印笔画（灰度阈值 {self.STROKE_THRESH}）")
 
         # ROI 裁剪：框并集 + 上下文边距
         xs = [b[0] for b in boxes] + [b[2] for b in boxes]
@@ -144,9 +142,7 @@ class LamaEngine(BaseEngine):
         try:
             out_roi = self._model(roi_img, roi_mask)
         except Exception as e:  # noqa: BLE001
-            return EngineResult(image=image, engine=self.name,
-                                elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
-                                meta={"error": f"推理失败: {e}"})
+            raise InpaintingError(f"LaMA 推理失败: {e}", cause=e)
         infer_ms = (time.perf_counter() - t1) * 1000
         out_roi = np.asarray(out_roi)
         # LaMa 输出 pad 到 mod 8，裁剪回 ROI 尺寸
