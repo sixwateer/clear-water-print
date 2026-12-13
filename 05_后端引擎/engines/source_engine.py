@@ -13,9 +13,15 @@
 import os
 import time
 
-import requests
 from PIL import Image
 from io import BytesIO
+
+# requests 是「引擎A 源头解析」的可选依赖：未安装时该引擎不可用（available=False），
+# 但不应导致整个 FastAPI 服务无法导入/启动。使用时再导入，缺失时优雅降级。
+try:
+    import requests
+except ImportError:  # pragma: no cover - 取决于运行环境
+    requests = None
 
 from pipeline.context import ProcessContext
 from pipeline.exceptions import ParseFailedError
@@ -36,6 +42,9 @@ class SourceEngine(FusionEngine):
 
     @property
     def available(self) -> bool:
+        # requests 未安装 → 引擎A 不可用，回退到其他引擎（不阻断服务启动）
+        if requests is None:
+            return False
         # 只有配置了分享链接且解析服务可达时才可用
         url = os.getenv("PARSE_SERVICE_URL", self.service_url)
         if not url:
@@ -47,6 +56,11 @@ class SourceEngine(FusionEngine):
             return False
 
     def execute(self, ctx: ProcessContext) -> EngineOutcome:
+        if requests is None:
+            raise ParseFailedError(
+                "源头解析依赖 requests 未安装",
+                hint="pip install requests 后重启服务；或用普通图片输入走其他引擎",
+            )
         if not ctx.source_url:
             raise ParseFailedError("引擎A需要分享链接（source_url），当前输入为空")
         if not self.available:

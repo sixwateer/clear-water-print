@@ -196,7 +196,7 @@ def self_check() -> int:
     print(f"  Python: {sys.version.split()[0]}")
     ok = True
     for pkg in ("fastapi", "uvicorn", "starlette", "python-multipart", "pillow",
-                "opencv-python-headless", "numpy"):
+                "opencv-python-headless", "numpy", "requests"):
         try:
             ver = md.version(pkg)
             print(f"    ✅ {pkg} {ver}")
