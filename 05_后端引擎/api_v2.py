@@ -645,7 +645,7 @@ async def batch_pdf(
     framework: str = Form("faint_white", description="smart | texture | average | text | faint | faint_white | prompt（整份共享；faint_white 为白纸浅灰水印强去除，数字零损伤）"),
     prompt: str = Form("", description="提示词（整份共享）"),
     strength: int = Form(2),
-    enhance: bool = Form(True),
+    enhance: bool = Form(False, description="默认关：锐化会污染手写笔画边缘（浅灰水印场景）"),
     face: bool = Form(False),
     authorized: bool = Form(False, description="是否确认有权处理（未授权整份拒绝）"),
     prefer_engine: str = Form("auto"),
