@@ -115,7 +115,8 @@ PROMPT_RULES = [
     (re.compile(r"快速|平均|取色|小面积|纯色块"), "边缘平均色", "average"),
 ]
 FRAMEWORK_LABEL = {"smart": "智能扩散", "texture": "纹理重建", "average": "快速填充",
-                   "text": "文字水印", "faint": "浅色淡水印"}
+                   "text": "文字水印", "faint": "浅色淡水印",
+                   "faint_white": "白纸浅灰强去除"}
 _PROMPT_TARGET_PATTERNS = [
     re.compile(r"(?:框住|框选|圈住|选中)的?([^，,。；;（）()]{1,24})"),
     re.compile(r"(?:要去掉|要去除|要擦除|去掉|去除)的?([^，,。；;（）()]{1,24})"),
