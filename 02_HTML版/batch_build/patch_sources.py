@@ -222,3 +222,39 @@ def patch_lama(html: str) -> str:
         '修复方式下拉 lama 选项',
     )
     return html
+
+
+def patch_faint(html: str) -> str:
+    """浅灰淡水印框架 faint：文案 + 下拉选项 + 批量场景提示（不改任何算法函数）。
+
+    引擎本体（window.__JX_FAINT__ / window.__JX_BATCH_FAINT__）由 faint_engine.js 注入；
+    这里只做三处唯一锚点替换。批量模式提示只在 body.mode-batch 下显示，单图界面不变。
+    """
+    # 1) modeDesc：faint 文案（与后端 framework=faint 同口径）
+    html = replace_once(
+        html,
+        "  modeDesc: {\n",
+        "  modeDesc: {\n"
+        "    faint:  '浅灰淡水印专用：只提亮浅灰带，深色手写数字/下标逐像素保留；适合小红书等平台浅灰角标。',\n",
+        'CONFIG.modeDesc faint 文案',
+    )
+
+    # 2) 下拉选项：插在「智能修复」之后（patch_lama 已把 lama 放在其后，仍保持 smart 锚点唯一）
+    html = replace_once(
+        html,
+        '          <option value="smart">智能修复（推荐）· 适合纯色/渐变背景</option>',
+        '          <option value="smart">智能修复（推荐）· 适合纯色/渐变背景</option>\n'
+        '          <option value="faint">浅灰淡水印（保数字）· 适合手写笔记 / 平台浅灰角标</option>',
+        '修复方式下拉 faint 选项',
+    )
+
+    # 3) 批量场景提示：避免用户用 smart 整框重建抹掉公式数字
+    html = replace_once(
+        html,
+        '        <div class="mode-desc" id="modeDesc"></div>',
+        '        <div class="mode-desc" id="modeDesc"></div>\n'
+        '        <div class="faint-batch-tip" id="faintBatchTip">批量去浅灰角标请选「浅灰淡水印（保数字）」：'
+        '只提亮浅灰带，深色数字与下标逐像素不动；「智能修复」会整框重建，可能抹掉公式里的数字。</div>',
+        '批量 faint 场景提示',
+    )
+    return html

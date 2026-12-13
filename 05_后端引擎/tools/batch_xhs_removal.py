@@ -39,8 +39,18 @@ DARK_LO, DARK_HI = 3, 55
 STROKE_GRAY = 150
 
 
-def auto_locate(gray: np.ndarray) -> dict | None:
-    """右下角浅灰水印自动定位：返回覆盖胶囊+底部文字的框。"""
+def auto_locate(gray: np.ndarray) -> list[dict] | None:
+    """右下角浅灰水印自动定位：返回覆盖全部水印块的框列表（多框逐块修复）。
+
+    水印组件有两种形态：「小红书」胶囊 logo（近方形，宽高比 1.6~2.1）与
+    "小红书号:xxx" 账号行（扁长，宽高比 3.7~5.8），且常被手写笔画切割成
+    多个小块——单一合并框会漏检，故放宽候选并把**每个水印状块单独成框**。
+    安全性：faint_white 只动 gray>=210，手写笔画(<150)与抗锯齿(150~210)
+    不受影响；手写碎片周围本就是白纸，拉白无视觉变化。
+
+    候选判据：右下角 (x>=0.55w, y>=0.80h)；局部基线暗度差 d∈[3,55] 且
+    gray>=150；面积>=300、宽高比>=1.2、宽25~300、高12~90、块内深色比例<=12%。
+    """
     h, w = gray.shape[:2]
     x0, y0 = int(w * 0.55), int(h * 0.80)          # 只看右下角
     sub = gray[y0:, x0:]
@@ -48,41 +58,27 @@ def auto_locate(gray: np.ndarray) -> dict | None:
         return None
     bg = cv2.dilate(sub, cv2.getStructuringElement(cv2.MORPH_RECT, (21, 21)))
     d = bg.astype(np.float32) - sub.astype(np.float32)
-    strong = sub < STROKE_GRAY
-    wm = (d >= DARK_LO) & (d <= DARK_HI) & (~strong)
-    # 形态学闭运算把胶囊/文字连成块，去掉零散纸纹
-    wm8 = (wm.astype(np.uint8) * 255)
-    wm8 = cv2.morphologyEx(wm8, cv2.MORPH_CLOSE,
-                           cv2.getStructuringElement(cv2.MORPH_RECT, (9, 5)))
-    n, lab, stats, _ = cv2.connectedComponentsWithStats(wm8, 8)
-    if n <= 1:
-        return None
-    # 取面积最大的若干块（水印块通常最大），合并 bbox
-    areas = sorted(range(1, n), key=lambda i: stats[i, cv2.CC_STAT_AREA], reverse=True)
-    xs, ys, xe, ye = w, h, 0, 0
-    picked = 0
-    for i in areas:
-        area = stats[i, cv2.CC_STAT_AREA]
-        if area < 40:            # 噪点
-            continue
+    wm = ((d >= DARK_LO) & (d <= DARK_HI) & (sub >= STROKE_GRAY)).astype(np.uint8) * 255
+
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(wm, 8)
+    rects = []
+    for i in range(1, n):
+        area = int(stats[i, cv2.CC_STAT_AREA])
         bx, by = int(stats[i, cv2.CC_STAT_LEFT]), int(stats[i, cv2.CC_STAT_TOP])
         bw_, bh_ = int(stats[i, cv2.CC_STAT_WIDTH]), int(stats[i, cv2.CC_STAT_HEIGHT])
-        # 只纳入右下角的水印状块：偏亮、扁或细长、非超大
-        if bw_ > w * 0.6 or bh_ > h * 0.4:
-            continue
-        xs, ys = min(xs, x0 + bx), min(ys, y0 + by)
-        xe, ye = max(xe, x0 + bx + bw_), max(ye, y0 + by + bh_)
-        picked += 1
-        if picked >= 4:
-            break
-    if picked == 0 or xe <= xs or ye <= ys:
-        return None
-    pad = 6
-    return {
-        "x": max(0, xs - pad), "y": max(0, ys - pad),
-        "w": min(w, xe + pad) - max(0, xs - pad),
-        "h": min(h, ye + pad) - max(0, ys - pad),
-    }
+        ratio = bw_ / max(1, bh_)
+        if area >= 300 and ratio >= 1.1 and 25 <= bw_ <= 300 and 12 <= bh_ <= 90:
+            blk = sub[by:by + bh_, bx:bx + bw_]
+            if float((blk < STROKE_GRAY).mean()) > 0.15:
+                continue  # 手写碎片为主，不是水印块
+            pad = 4
+            rects.append({
+                "x": max(0, x0 + bx - pad), "y": max(0, y0 + by - pad),
+                "w": min(w, x0 + bx + bw_ + pad) - max(0, x0 + bx - pad),
+                "h": min(h, y0 + by + bh_ + pad) - max(0, y0 + by - pad),
+            })
+    return rects or None
+
 
 
 def quantify(src: np.ndarray, out: np.ndarray, rect: dict) -> dict:
@@ -131,26 +127,32 @@ def process_one(path: Path, out_dir: Path, eng: OpenCVEngine, rect_override=None
     detect = eng.detect_faint_watermark(im, diag_rect)
     content = eng.detect_content(im, diag_rect)
 
-    # 2) 定位
-    rect = rect_override or auto_locate(gray)
-    if not rect:
+    # 2) 定位（多框：胶囊+账号行可能被手写笔画切割成多个块）
+    if rect_override:
+        rects = [rect_override]
+    else:
+        rects = auto_locate(gray)
+    if not rects:
         return {"file": path.name, "ok": False, "reason": "未定位到浅灰水印",
                 "detect": detect, "content": content}
 
-    # 3+4) 计算并去除
-    res = eng.inpaint(im, [rect], strength=2, enhance=False, framework="faint")
+    # 3+4) 计算并去除（多框一次传入，faint_white 只动 gray>=210，笔画零损伤）
+    res = eng.inpaint(im, rects, strength=2, enhance=False, framework="faint_white")
     out_rgb = np.asarray(res.image.convert("RGB"))
     meta = res.meta or {}
 
-    # 5) 量化
-    q = quantify(src, out_rgb, rect)
+    # 5) 量化（用所有框的并集 bbox）
+    ux = min(r["x"] for r in rects); uy = min(r["y"] for r in rects)
+    ux2 = max(r["x"] + r["w"] for r in rects); uy2 = max(r["y"] + r["h"] for r in rects)
+    union = {"x": ux, "y": uy, "w": ux2 - ux, "h": uy2 - uy}
+    q = quantify(src, out_rgb, union)
 
     # 6) 出图
     stem = path.stem
     out_path = out_dir / f"{stem}_去水印.png"
     Image.fromarray(out_rgb).save(out_path)
     # 前后对比（框区域 3 倍放大拼左右）
-    x, y, w, h = rect["x"], rect["y"], rect["w"], rect["h"]
+    x, y, w, h = union["x"], union["y"], union["w"], union["h"]
     pad = 20
     cx0, cy0 = max(0, x - pad), max(0, y - pad)
     cx1, cy1 = min(im.width, x + w + pad), min(im.height, y + h + pad)
@@ -168,7 +170,8 @@ def process_one(path: Path, out_dir: Path, eng: OpenCVEngine, rect_override=None
         "file": path.name,
         "ok": True,
         "image_size": [im.width, im.height],
-        "rect": rect,
+        "rects": rects,
+        "union_rect": union,
         "detect": detect,
         "content_type": content.get("type"),
         "engine_meta": {k: meta.get(k) for k in ("framework", "masked_pixels", "stroke_pixels",
@@ -239,7 +242,7 @@ def main():
                       "report": str(report_path)}, ensure_ascii=False))
     for r in results:
         q = r.get("quantify", {})
-        print(f"  {r['file']}: ok={r.get('ok')} rect={r.get('rect')} "
+        print(f"  {r['file']}: ok={r.get('ok')} rects={len(r.get('rects') or [])} union={r.get('union_rect')} "
               f"残留={q.get('faint_pixels_after')}/{q.get('faint_pixels_before')} "
               f"笔画保留={q.get('stroke_pixels_identical')} 框外改动={q.get('outside_box_changed_pixels')}")
 

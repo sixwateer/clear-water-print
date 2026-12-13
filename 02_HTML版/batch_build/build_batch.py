@@ -20,7 +20,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from patch_sources import patch_algorithm, patch_lama
+from patch_sources import patch_algorithm, patch_lama, patch_faint
 
 HERE = Path(__file__).resolve().parent          # 02_HTML版/build
 HTML_DIR = HERE.parent                          # 02_HTML版
@@ -78,6 +78,8 @@ def build() -> Path:
     html = patch_algorithm(html)
     # 2.55) 构建期注入：LaMa AI 修复的文案 + 下拉选项（基准保持只读）
     html = patch_lama(html)
+    # 2.56) 构建期注入：faint 浅灰淡水印框架的文案 + 下拉选项 + 批量提示（基准保持只读）
+    html = patch_faint(html)
 
     css = read(HERE / "batch_style.css")
     css2 = read(HERE / "flow_style.css")
@@ -160,6 +162,14 @@ def build() -> Path:
                 "<script>\n" + lama + "\n</script>\n")
     html = inject_once(html, "</body>", "\n" + lama_tag, "before")
 
+    # 5.6) 浅灰淡水印修复引擎（framework=faint；与后端同口径，保深色数字）
+    faint = read(HERE / "faint_engine.js")
+    if "</script" in faint.lower():
+        raise SystemExit("[失败] faint_engine.js 含 </script，需改写为运行时拼接")
+    faint_tag = ("<!-- ===== 浅灰淡水印修复引擎（framework=faint；保深色数字逐字节不变） ===== -->\n"
+                 "<script>\n" + faint + "\n</script>\n")
+    html = inject_once(html, "</body>", "\n" + faint_tag, "before")
+
     # 6) 批量模块（必须在主脚本之后，才能复用 CONFIG / S / smartFill 等）
     mod_tag = ("<!-- ===== PDF / 多页批量模式（增强版 C） ===== -->\n<script>\n" + module + "\n</script>\n")
     html = inject_once(html, "</body>", mod_tag, "before")
@@ -184,6 +194,10 @@ def build() -> Path:
             raise SystemExit(f"[失败] 单图算法被破坏：找不到 {key}")
     if 'window.__JX_HQ__' not in html:
         raise SystemExit("[失败] LaMa 引擎未注入：找不到 window.__JX_HQ__")
+    if 'window.__JX_FAINT__' not in html:
+        raise SystemExit("[失败] faint 引擎未注入：找不到 window.__JX_FAINT__")
+    if html.count('id="faintBatchTip"') != 1:
+        raise SystemExit("[失败] 批量 faint 场景提示缺失或重复")
     return OUT
 
 

@@ -295,6 +295,52 @@ class OpenCVEngine(BaseEngine):
         }
         return result, info
 
+    # ---------------- 白纸浅灰水印强去除（framework=faint_white） ----------------
+    @staticmethod
+    def _faint_white_remove(bgr: np.ndarray, rects: list[dict]) -> tuple[np.ndarray, dict]:
+        """白纸/浅底上的浅灰水印强去除：只把阈值以上的浅灰像素拉回纸面基线。
+
+        与 ``faint`` 的区别：faint 用暗度分段 taper 做保守软混合（保笔画抗锯齿，
+        但浅灰水印只能淡化）；faint_white 针对「白纸 + 浅灰水印 + 深色数字/笔画」
+        三值分离的场景，把 gray>=K 的像素直接拉回纸面基线（255），
+        gray<K 的笔画/数字（含其抗锯齿）逐字节不动。
+
+        实测（小红书手写笔记）：K=210 时底部平台字与胶囊描边被彻底去除，
+        数字核心(gray<100)与笔画(gray<150)逐字节不变，框外零改动。
+        适用前提：背景接近纯白（bg_level>=240）；彩色/照片背景请改用 faint。
+        """
+        h, w = bgr.shape[:2]
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        K = 210  # 浅灰阈值：>=210 视为水印/纸面，<210 视为笔画（含抗锯齿）
+        box = np.zeros((h, w), bool)
+        for r in rects:
+            x1 = max(0, int(r.get("x", 0)))
+            y1 = max(0, int(r.get("y", 0)))
+            x2 = min(w, int(r.get("x", 0) + r.get("w", 0)))
+            y2 = min(h, int(r.get("y", 0) + r.get("h", 0)))
+            if x2 > x1 and y2 > y1:
+                box[y1:y2, x1:x2] = True
+        # 局部纸面基线：21x21 邻域最亮值（各通道独立，避免彩色纸面偏色）
+        k = cv2.getStructuringElement(cv2.MORPH_RECT, (21, 21))
+        bg_ch = [cv2.dilate(bgr[:, :, c], k) for c in range(3)]
+        mask = box & (gray >= K)
+        out = bgr.copy()
+        for c in range(3):
+            ch = out[:, :, c].astype(np.float32)
+            ch[mask] = bg_ch[c][mask].astype(np.float32)
+            out[:, :, c] = np.clip(np.rint(ch), 0, 255).astype(bgr.dtype)
+        # 诊断
+        stroke_core = box & (gray < 150)
+        info = {
+            "framework": "faint_white",
+            "white_threshold": K,
+            "pulled_pixels": int(mask.sum()),
+            "stroke_pixels": int(stroke_core.sum()),
+            "stroke_pixels_identical": bool(np.array_equal(out[stroke_core], bgr[stroke_core])),
+            "bg_level": round(float(np.median(bg_ch[0][box])) if box.any() else 255.0, 1),
+        }
+        return out, info
+
     # ---------------- 文字水印去除（framework=text，大学生打卡水印专用） ----------------
     @staticmethod
     def _text_watermark_remove(bgr: np.ndarray, rects: list[dict]) -> np.ndarray:
@@ -489,7 +535,7 @@ class OpenCVEngine(BaseEngine):
         # text 为照片文字水印专用；faint 为浅色淡水印专用（保深色笔画）。
         # framework=None 时保持旧行为。
         faint_detection = None
-        if framework in ("smart", "texture", "average", "text", "faint") and rects:
+        if framework in ("smart", "texture", "average", "text", "faint", "faint_white") and rects:
             actual_method = framework
             if framework == "smart":
                 detection = detection or self.detect_content(image, rects[0])
@@ -498,7 +544,10 @@ class OpenCVEngine(BaseEngine):
 
         texture_strategy = None
         faint_info = None
-        if actual_method == "faint":
+        if actual_method == "faint_white":
+            result_bgr, faint_info = self._faint_white_remove(bgr, rects)
+            used_flag = cv2.INPAINT_TELEA
+        elif actual_method == "faint":
             result_bgr, faint_info = self._faint_watermark_remove(bgr, rects)
             used_flag = cv2.INPAINT_TELEA
         elif actual_method == "text":

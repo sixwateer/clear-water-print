@@ -311,6 +311,27 @@
         var msel2 = document.getElementById('mode'); if (msel2) msel2.value = 'smart';
       }
     }
+    // faint：浅灰淡水印专用（与后端 _faint_watermark_remove 同口径）。
+    // 只重建 d∈[3,55] 的浅灰带；gray<150 的深色数字/下标 alpha=0 逐字节保留。
+    if (S.mode === 'faint') {
+      var fe = window.__JX_FAINT__;
+      if (!fe || typeof fe.applyToImageData !== 'function') {
+        // 构建异常时宁可失败，也绝不回退到会整框重建、抹掉数字的 smartFill
+        throw new Error('faint 引擎未注入，拒绝回退到会抹掉数字的 smart 修复');
+      }
+      var cF = document.createElement('canvas');
+      cF.width = canvas.width; cF.height = canvas.height;
+      var cxF = cF.getContext('2d', { willReadFrequently: true });
+      cxF.drawImage(canvas, 0, 0);
+      var imgF = cxF.getImageData(0, 0, cF.width, cF.height);
+      fe.applyToImageData(imgF, rectsPx);
+      cxF.putImageData(imgF, 0, 0);
+      // 刻意跳过 sharpen：它会遍历整框像素，破坏深色数字的逐字节保真。
+      if (window.__JX_FLOW__ && window.__JX_FLOW__.stampIcon) {
+        window.__JX_FLOW__.stampIcon(cxF, cF.width, cF.height, rectsPx);
+      }
+      return cF;
+    }
     var c = document.createElement('canvas');
     c.width = canvas.width; c.height = canvas.height;
     var cx = c.getContext('2d', { willReadFrequently: true });

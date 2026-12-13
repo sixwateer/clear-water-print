@@ -6,6 +6,7 @@
 - POST /api/v2/detect        智能识别：分析框选区域内容类型并推荐修复方式
 - POST /api/v2/batch/process 批量融合处理（多图，逐图隔离，JSON 或 ZIP 返回）
 - POST /api/v2/batch/detect  批量识别诊断（先识别→再处理）
+- POST /api/v2/batch/pdf     PDF 多页批量修复（逐页渲染→复用单图流水线→合成 PDF/ZIP）
 - GET  /api/v2/engines       查看引擎状态、回退顺序与批量端点说明
 - GET  /api/v2/templates     查看已注册的水印模板
 - POST /api/v2/templates     注册固定水印模板（供 Alpha 无损引擎使用）
@@ -47,6 +48,7 @@ from pipeline.states import FALLBACK_ORDER
 from engine_registry import build_orchestrator, describe_engines
 from engines.reverse_alpha import default_registry, make_solid_text_template
 from engines.opencv_engine import OpenCVEngine
+from engines import pdf_watermark  # PDF 渲染/定位/合成辅助（不含修复算法，PyMuPDF 延迟导入）
 
 # 简易任务状态存储（内存，演示用；生产应换 Redis/DB）
 _TASKS: dict[str, dict] = {}
@@ -94,6 +96,11 @@ def _encode_png(image: Image.Image) -> bytes:
     buf = io.BytesIO()
     image.save(buf, format="PNG")
     return buf.getvalue()
+
+
+def _upload_from_png(png_bytes: bytes, filename: str) -> UploadFile:
+    """把渲染出的页面 PNG 包成 UploadFile，直接喂给单图 /process 流水线。"""
+    return UploadFile(filename=filename, file=io.BytesIO(png_bytes))
 
 
 # ============================================================
@@ -369,6 +376,16 @@ def get_engines():
              "params": "files[] + rects（格式同上）",
              "output": "逐图 faint_ratio/stroke_ratio/overlap_ratio/建议 framework"},
         ],
+        # PDF 多页批量端点：单独字段，保持 batch_endpoints 既有契约不变
+        "pdf_endpoint": {
+            "path": "/api/v2/batch/pdf", "method": "POST",
+            "desc": "PDF 多页修复：逐页渲染后复用单图 /process 流水线，逐页隔离，合成 PDF 或 ZIP。",
+            "params": "file(PDF) + 共享 framework/prompt/strength/enhance/authorized/strict_box"
+                      " + rects（第1页框，归一化或绝对像素，应用到所有页；留空则逐页自动定位右下角浅灰水印）"
+                      " + dpi(默认150) + format(pdf|zip)",
+            "output": "format=pdf 返回 application/pdf；format=zip 返回逐页 PNG 打包；"
+                      "响应头 X-Pdf-Pages/X-Succeeded/X-Failed",
+        },
     }
 
 
@@ -618,6 +635,172 @@ async def batch_detect(
         "count": len(results),
         "results": results,
     }
+
+
+@router.post("/batch/pdf")
+async def batch_pdf(
+    file: UploadFile = File(..., description="原始 PDF（同名字段 file）"),
+    rects: str = Form("", description="PDF 第1页水印框 JSON：归一化(0~1)或绝对像素，应用到所有页；留空则逐页自动定位"),
+    framework: str = Form("faint_white", description="smart | texture | average | text | faint | faint_white | prompt（整份共享；faint_white 为白纸浅灰水印强去除，数字零损伤）"),
+    prompt: str = Form("", description="提示词（整份共享）"),
+    strength: int = Form(2),
+    enhance: bool = Form(True),
+    face: bool = Form(False),
+    authorized: bool = Form(False, description="是否确认有权处理（未授权整份拒绝）"),
+    prefer_engine: str = Form("auto"),
+    strict_quality: bool = Form(False),
+    strict_box: bool = Form(True, description="仅把框内修复像素写回原图"),
+    dpi: int = Form(150, description="PDF 渲染 DPI（72~600，默认 150）"),
+    format: str = Form("pdf", description="pdf（合成 PDF） | zip（逐页 PNG 打包）"),
+):
+    """PDF 多页批量修复：逐页渲染 → 复用单图 /process → 合成 PDF 或 ZIP。
+
+    两种水印框模式（``rects``）：
+
+    1. **手动框（传 rects）**：取第 1 个框作为「PDF 第 1 页」的水印框并应用到所有页。
+       - 若 ``x/y/w/h`` 全部落在 [0,1]，视为**归一化坐标**：按每页渲染像素宽高缩放
+         （跨页框选同步，适合同版式多页 PDF）。
+       - 否则视为**绝对像素坐标**（第 1 页渲染后的像素）：原样应用到每页，
+         越界部分由 compose_strict / 引擎统一裁剪。
+    2. **自动定位（不传 rects）**：每页单独调用
+       ``engines/pdf_watermark.auto_locate``，复刻 tools 版右下角浅灰水印定位
+       （局部纸面基线 21x21、暗度差 d∈[3,55]、连通域合并、外扩 6px）。
+       定位不到的页记为 failed，不影响其他页。
+
+    实现说明（不另写修复算法）：
+    - PyMuPDF 逐页渲染成 PNG，逐页直接调用 ``process_fusion``，因此与单图
+      ``/process`` 及批量图片 ``/batch/process`` 逐字节一致。
+    - PDF 渲染 / 合成放进 ``run_in_threadpool``；``process_fusion`` 内部也已
+      线程池化，全程不阻塞事件循环。
+    - 未授权（authorized=False）整份以 422 拒绝，结构同单图。
+    - 每页失败（渲染 / 定位 / 引擎 / 参数）被隔离为 failed 条目，成功页照常合成；
+      全部失败时返回 422 且不产出空 PDF。
+
+    Returns:
+        format=pdf：``application/pdf``，响应头 X-Pdf-Pages / X-Succeeded /
+        X-Failed / X-Pdf-Errors（失败页的 page+error JSON）。
+        format=zip：``application/zip``，仅含成功页 ``01.png`` / ``02.png``...（跳过失败页）。
+    """
+    if format not in ("pdf", "zip"):
+        return JSONResponse({"error": "format 仅支持 pdf | zip"}, status_code=400)
+    if (isinstance(dpi, bool) or not isinstance(dpi, (int, float))
+            or not 72 <= float(dpi) <= 600):
+        return JSONResponse({"error": "dpi 需为 72~600 之间的数值"}, status_code=400)
+    dpi = int(dpi)
+    # 合规校验前置：整份共享 authorized，未授权直接拒绝（结构与单图一致）。
+    if not authorized:
+        return _unauthorized_response(ProcessContext(authorized=False))
+
+    manual_rects, rect_err = _parse_rects(rects, allow_empty=True)
+    if rect_err:
+        return JSONResponse({"error": rect_err}, status_code=400)
+
+    try:
+        pdf_bytes = await file.read()
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"PDF 读取失败: {e}"}, status_code=400)
+
+    try:
+        rendered = await run_in_threadpool(pdf_watermark.render_pdf_pages, pdf_bytes, dpi)
+    except RuntimeError as e:  # PyMuPDF 未安装等可操作错误
+        return JSONResponse({"error": str(e)}, status_code=422)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": f"PDF 解析失败: {type(e).__name__}: {e}"}, status_code=400)
+    if not rendered:
+        return JSONResponse({"error": "PDF 没有任何页面"}, status_code=400)
+
+    results: list[dict] = []
+    png_entries: list[bytes] = []
+    page_sizes: list[tuple[float, float]] = []
+
+    for idx, (image, page_size) in enumerate(rendered, start=1):
+        item: dict = {"page": idx}
+        try:
+            if manual_rects:
+                mode = "manual"
+                rects = [pdf_watermark.scale_rect(manual_rects[0], image, page_size)]
+            else:
+                mode = "auto"
+                rects = await run_in_threadpool(pdf_watermark.auto_locate, image)
+                if not rects:
+                    item.update(
+                        status="failed", mode=mode, rect=None, engine_used=None, meta={},
+                        error={"type": "LocateError", "code": "locate_failed",
+                               "message": "未定位到右下角浅灰水印"},
+                    )
+                    results.append(item)
+                    continue
+
+            # 复用单图端点：渲染页 PNG 作为上传文件，所有修复参数显式传入。
+            resp = await process_fusion(
+                file=_upload_from_png(_encode_png(image), f"page_{idx}.png"),
+                rects=json.dumps(rects, ensure_ascii=False),
+                source_url=None,
+                watermark_type="auto",
+                template_id=None,
+                strength=strength,
+                enhance=enhance,
+                face=face,
+                authorized=True,
+                prefer_engine=prefer_engine,
+                strict_quality=strict_quality,
+                framework=framework,
+                prompt=prompt,
+                strict_box=strict_box,
+                effect="inpaint",
+                polygon="",
+            )
+            status_code = getattr(resp, "status_code", 200)
+            if isinstance(resp, JSONResponse) or status_code != 200:
+                body = _json_from_response(resp)
+                item.update(status="failed", mode=mode, rect=rects, engine_used=None,
+                            meta={}, error=body.get("error", body), http_status=status_code)
+            else:
+                item.update(status="succeeded", mode=mode, rect=rects,
+                            engine_used=resp.headers.get("X-Engine-Used") or None,
+                            meta=_meta_from_response(resp), error=None)
+                # 直接保留单图响应字节：ZIP 条目与单图 /process 逐字节一致。
+                png_entries.append(resp.body)
+                page_sizes.append(page_size)
+        except Exception as e:  # noqa: BLE001 逐页隔离
+            item.update(status="failed", engine_used=None, meta={},
+                        error={"type": type(e).__name__, "code": "pdf_page_error",
+                               "message": f"{type(e).__name__}: {e}"})
+        results.append(item)
+
+    succeeded = len(png_entries)
+    failed = len(results) - succeeded
+    # 逐页错误记入响应头（PDF/ZIP 响应体是二进制，无法再放 JSON）。
+    error_report = [
+        {"page": r["page"], "error": r.get("error")}
+        for r in results if r["status"] == "failed"
+    ]
+    headers = {
+        "X-Pdf-Pages": str(len(rendered)),
+        "X-Succeeded": str(succeeded),
+        "X-Failed": str(failed),
+        "X-Pdf-Errors": json.dumps(error_report, ensure_ascii=True),
+        "Access-Control-Expose-Headers": "X-Pdf-Pages,X-Succeeded,X-Failed,X-Pdf-Errors",
+    }
+
+    if format == "zip":
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for i, png in enumerate(png_entries, start=1):
+                zf.writestr(f"{i:02d}.png", png)
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/zip",
+            headers={**headers, "Content-Disposition": 'attachment; filename="pdf_pages.zip"'},
+        )
+
+    if not png_entries:
+        return JSONResponse(
+            {"ok": False, "error": "所有页面均处理失败，未生成 PDF", "results": results},
+            status_code=422, headers=headers,
+        )
+    pdf_out = await run_in_threadpool(pdf_watermark.build_pdf, png_entries, page_sizes)
+    return Response(content=pdf_out, media_type="application/pdf", headers=headers)
 
 
 @router.post("/detect")
