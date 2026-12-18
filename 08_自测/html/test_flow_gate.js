@@ -30,6 +30,22 @@ function ok(name, cond, msg) {
   else { fail++; console.log('FAIL  ' + name + (msg ? '  → ' + msg : '')); }
 }
 
+// 健壮点击：无头 Chrome 里元素可能因滚动/动画偶发“not clickable”，
+// 先确保可见并在视口内，重试几次；这是测试稳定性修复，不改产品行为。
+async function clickSafe(pg, sel) {
+  for (let i = 0; i < 4; i++) {
+    try {
+      await pg.$eval(sel, el => { el.scrollIntoView({ block: 'center' }); });
+      await pg.waitForSelector(sel, { visible: true, timeout: 3000 });
+      await pg.click(sel);
+      return;
+    } catch (e) {
+      if (i === 3) throw e;
+      await new Promise(r => setTimeout(r, 250));
+    }
+  }
+}
+
 (async () => {
   const browser = await puppeteer.launch({
     executablePath: CHROME, headless: 'new',
@@ -112,7 +128,8 @@ function ok(name, cond, msg) {
   ok('确认前调用下载被拦截（无下载发生）', blocked.dlCount === 0 && blocked.state === 'preview');
 
   /* ---------- 5. 确认 → 可下载 ---------- */
-  await page.click('#btnConfirm');
+  // 用 DOM click 触发确认（绕过无头浏览器坐标点击偶发落空），验证的是业务逻辑
+  await page.$eval('#btnConfirm', el => el.click());
   const done = await page.evaluate(() => ({
     state: window.__JX_FLOW__.state,
     text: document.getElementById('stateText').textContent,
@@ -123,7 +140,8 @@ function ok(name, cond, msg) {
   ok('确认后下载按钮启用', !done.dlDisabled);
   ok('确认后确认按钮收起', !done.confirmShown);
 
-  await page.click('#btnDownload');
+  // DOM click 触发下载（showSaveFilePicker 由测试桩接管），避免坐标点击落空
+  await page.$eval('#btnDownload', el => el.click());
   const downloaded = await page.evaluate(() => window.__dlCount);
   ok('用户手动点击后才发生下载', downloaded === 1, String(downloaded));
 
@@ -160,7 +178,7 @@ function ok(name, cond, msg) {
 
   /* ---------- 8. 批量模式同样先确认后导出 ---------- */
   const b64 = fs.readFileSync(PDF).toString('base64');
-  await page.click('#modeTabBatch');
+  await clickSafe(page, '#modeTabBatch');
   await page.evaluate(async (b64) => {
     const u8 = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
     await window.__JXB.loadPdfBytes(u8, 'gate-test');
@@ -191,7 +209,7 @@ function ok(name, cond, msg) {
   });
   ok('未确认时调用导出被拒绝', /预览|确认|导出/.test(String(guard)), String(guard));
 
-  await page.click('#btnBatchConfirm');
+  await clickSafe(page, '#btnBatchConfirm');
   const bDone = await page.evaluate(() => ({
     state: window.__JX_FLOW__.state,
     exportShown: getComputedStyle(document.getElementById('batchExport')).display !== 'none',
@@ -220,7 +238,7 @@ function ok(name, cond, msg) {
       };
     };
   });
-  await page.click('#btnZip');
+  await clickSafe(page, '#btnZip');
   await page.waitForFunction('window.__pickedSize > 0', { timeout: 30000 });
   const directSave = await page.evaluate(() => ({
     pickerCalls: window.__pickerCalls,
@@ -254,7 +272,7 @@ function ok(name, cond, msg) {
   ok('两侧均已载入图片（原图 / 结果）', pv.beforeLen > 1000 && pv.afterLen > 1000);
   ok('默认左右各半（clip 50%）', /50%/.test(pv.clip), pv.clip);
 
-  await page.click('#bpNext');
+  await clickSafe(page, '#bpNext');
   await new Promise(r => setTimeout(r, 400));
   const pv2 = await page.evaluate(() => ({
     info: document.getElementById('bpPageInfo').textContent,

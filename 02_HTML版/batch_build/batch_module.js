@@ -492,8 +492,111 @@
         });
         if (!dup) picked.push(r);
       });
-      return picked.slice(0, 3);
+      // 合并浅灰水印候选（旧亮水印检测保持不变，对外效果一致）
+      // 浅灰水印是本批素材的真实目标，优先级最高：它先占位，旧亮水印候选若与
+      // 浅灰框高度重叠则被跳过（否则细小的浅灰框会被"底部/右下角"大框吞掉）。
+      var faint = detectFaintCandidatesFromCanvas(canvas) || [];
+      function overlaps(a, b) {
+        var ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+        var iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+        return ix * iy > 0.5 * Math.min(a.w * a.h, b.w * b.h);
+      }
+      var merged = faint.slice();
+      picked.forEach(function (q) {
+        if (!merged.some(function (f) { return overlaps(q, f); })) merged.push(q);
+      });
+      return merged.slice(0, 3);
     } catch (e) { console.warn('候选框检测失败', e); return []; }
+  }
+
+  // 浅灰水印候选框：白纸/浅底 + 右下角浅灰平台水印（小红书号等）。
+  // 与后端 pdf_watermark.auto_locate 同口径：局部 21x21 最亮作纸面基线，
+  // 暗度差 d=bg-gray∈[3,55] 且 gray>=210 视为水印；深墨笔画(gray<210)不碰。
+  // 短页水印相对位置更高，起点放宽到 0.70h；同水平带的碎块合并成一个框。
+  function detectFaintCandidatesFromCanvas(canvas) {
+    try {
+      var maxW = 460, s = Math.min(1, maxW / canvas.width);
+      var w = Math.max(8, Math.round(canvas.width * s)), h = Math.max(8, Math.round(canvas.height * s));
+      var c = document.createElement('canvas'); c.width = w; c.height = h;
+      var x = c.getContext('2d', { willReadFrequently: true });
+      x.drawImage(canvas, 0, 0, w, h);
+      var d = x.getImageData(0, 0, w, h).data;
+      var g = new Uint8Array(w * h);
+      for (var i = 0; i < w * h; i++) {
+        g[i] = (d[i*4] * 4899 + d[i*4+1] * 9617 + d[i*4+2] * 1868 + 8192) >> 14;
+      }
+      // 21x21 局部最大值（纸面基线）：行最大 + 列最大两步滑动窗口
+      var RAD = 10;
+      var rowMax = new Uint8Array(w * h);
+      var deq = new Int32Array(w + RAD + 1), deqV = new Uint8Array(w + RAD + 1);
+      for (var yy = 0; yy < h; yy++) {
+        var head = 0, tail = 0, add = 0, off = yy * w;
+        for (var xx = 0; xx < w; xx++) {
+          while (add <= Math.min(w - 1, xx + RAD)) {
+            var v = g[off + add];
+            while (tail > head && deqV[tail - 1] <= v) tail--;
+            deq[tail] = add; deqV[tail] = v; tail++; add++;
+          }
+          while (head < tail && deq[head] < xx - RAD) head++;
+          rowMax[off + xx] = deqV[head];
+        }
+      }
+      var bg = new Uint8Array(w * h);
+      var deq2 = new Int32Array(h + RAD + 1), deqV2 = new Uint8Array(h + RAD + 1);
+      for (var x2 = 0; x2 < w; x2++) {
+        var hd = 0, tl = 0, ad = 0;
+        for (var y2 = 0; y2 < h; y2++) {
+          while (ad <= Math.min(h - 1, y2 + RAD)) {
+            var vv = rowMax[ad * w + x2];
+            while (tl > hd && deqV2[tl - 1] <= vv) tl--;
+            deq2[tl] = ad; deqV2[tl] = vv; tl++; ad++;
+          }
+          while (hd < tl && deq2[hd] < y2 - RAD) hd++;
+          bg[y2 * w + x2] = deqV2[hd];
+        }
+      }
+      // 水印掩膜：右下区域，d∈[3,55] 且 gray>=210
+      var x0 = Math.floor(w * 0.55), y0 = Math.floor(h * 0.70);
+      var mask = new Uint8Array(w * h);
+      for (var y3 = y0; y3 < h; y3++) for (var x3 = x0; x3 < w; x3++) {
+        var idx = y3 * w + x3, dd = bg[idx] - g[idx];
+        if (dd >= 3 && dd <= 55 && g[idx] >= 210) mask[idx] = 1;
+      }
+      // 水平带合并：按行投影找水印带（账号行+胶囊），再在带内取左右边界
+      var rowCnt = new Int32Array(h);
+      for (var y4 = y0; y4 < h; y4++) {
+        var cntRow = 0;
+        for (var x4 = x0; x4 < w; x4++) cntRow += mask[y4 * w + x4];
+        rowCnt[y4] = cntRow;
+      }
+      var bands = [], cur = null;
+      for (var y5 = y0; y5 < h; y5++) {
+        if (rowCnt[y5] >= 3) {
+          if (!cur) cur = { y1: y5, y2: y5 };
+          else cur.y2 = y5;
+        } else if (cur) {
+          if (cur.y2 - cur.y1 >= 3) bands.push(cur);
+          cur = null;
+        }
+      }
+      if (cur && cur.y2 - cur.y1 >= 3) bands.push(cur);
+      var out = [];
+      bands.forEach(function (b) {
+        var bx1 = w, bx2 = -1;
+        for (var y6 = b.y1; y6 <= b.y2; y6++) for (var x5 = x0; x5 < w; x5++) {
+          if (mask[y6 * w + x5]) { if (x5 < bx1) bx1 = x5; if (x5 > bx2) bx2 = x5; }
+        }
+        var bw = (bx2 - bx1 + 1) / w, bh = (b.y2 - b.y1 + 1) / h;
+        if (bx2 < bx1 || bw < 0.02 || bh < 0.006) return;
+        var padx = Math.max(0.006, bw * 0.04), pady = Math.max(0.004, bh * 0.3);
+        out.push({
+          name: '浅灰水印', prio: 0, faint: true,
+          x: clamp(bx1 / w - padx, 0, 1), y: clamp(b.y1 / h - pady, 0, 1),
+          w: clamp(bw + padx * 2, 0, 1), h: clamp(bh + pady * 2, 0, 1)
+        });
+      });
+      return out;
+    } catch (e) { console.warn('浅灰水印候选检测失败', e); return []; }
   }
 
   function renderCands() {
@@ -1089,6 +1192,8 @@
       return true;
     },
     setSkip: function (i, v) { B.pages[i].skipped = !!v; renderStrip(); },
+    // 测试钩子：把外部 canvas 设为基图，便于用真实素材验证候选框检测
+    setBaseCanvas: function (cv) { baseImage = cv; return !!baseImage; },
     candidates: function () { return detectCandidatesFromCanvas(baseImage); },
     run: async function () { await runBatch(); return { pages: B.pages.length, ms: B.ms, ok: B.pages.filter(function (p) { return p.resultPng; }).length }; },
     zipBase64: async function () {

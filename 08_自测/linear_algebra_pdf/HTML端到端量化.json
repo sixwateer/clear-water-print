@@ -1,0 +1,125 @@
+{
+  "run": {
+    "pages": 13,
+    "ms": 2422,
+    "ok": 13
+  },
+  "candInfo": {
+    "n": 3,
+    "rects": [
+      {
+        "x": 0.544,
+        "y": 0.7813913043478261,
+        "w": 0.07504347826086956,
+        "h": 0.0528695652173913
+      },
+      {
+        "x": 0.5327826086956522,
+        "y": 0.897391304347826,
+        "w": 0.4648695652173913,
+        "h": 0.08347826086956521
+      },
+      {
+        "x": 0.7814782608695652,
+        "y": 0.9624347826086956,
+        "w": 0.2066086956521739,
+        "h": 0.03339130434782609
+      }
+    ]
+  },
+  "quant": [
+    {
+      "page": 1,
+      "faintBefore": 5378,
+      "faintLifted": 5366,
+      "liftPct": 99.8,
+      "darkChanged": 0
+    },
+    {
+      "page": 2,
+      "faintBefore": 3812,
+      "faintLifted": 3810,
+      "liftPct": 99.9,
+      "darkChanged": 0
+    },
+    {
+      "page": 3,
+      "faintBefore": 1411,
+      "faintLifted": 1411,
+      "liftPct": 100,
+      "darkChanged": 0
+    },
+    {
+      "page": 4,
+      "faintBefore": 2983,
+      "faintLifted": 2983,
+      "liftPct": 100,
+      "darkChanged": 0
+    },
+    {
+      "page": 5,
+      "faintBefore": 1370,
+      "faintLifted": 1369,
+      "liftPct": 99.9,
+      "darkChanged": 0
+    },
+    {
+      "page": 6,
+      "faintBefore": 1226,
+      "faintLifted": 1224,
+      "liftPct": 99.8,
+      "darkChanged": 0
+    },
+    {
+      "page": 7,
+      "faintBefore": 4216,
+      "faintLifted": 4200,
+      "liftPct": 99.6,
+      "darkChanged": 0
+    },
+    {
+      "page": 8,
+      "faintBefore": 1567,
+      "faintLifted": 1563,
+      "liftPct": 99.7,
+      "darkChanged": 0
+    },
+    {
+      "page": 9,
+      "faintBefore": 4525,
+      "faintLifted": 4525,
+      "liftPct": 100,
+      "darkChanged": 0
+    },
+    {
+      "page": 10,
+      "faintBefore": 2485,
+      "faintLifted": 2485,
+      "liftPct": 100,
+      "darkChanged": 0
+    },
+    {
+      "page": 11,
+      "faintBefore": 2301,
+      "faintLifted": 2296,
+      "liftPct": 99.8,
+      "darkChanged": 0
+    },
+    {
+      "page": 12,
+      "faintBefore": 2703,
+      "faintLifted": 2699,
+      "liftPct": 99.9,
+      "darkChanged": 0
+    },
+    {
+      "page": 13,
+      "faintBefore": 352,
+      "faintLifted": 352,
+      "liftPct": 100,
+      "darkChanged": 0
+    }
+  ],
+  "pass": 6,
+  "fail": 0
+}

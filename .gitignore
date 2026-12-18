@@ -52,6 +52,7 @@ models/
 *.tmp
 *.bak
 *.swp
+*.miora
 headers.txt
 v2headers.tmp
 
