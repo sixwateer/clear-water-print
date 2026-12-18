@@ -1,23 +1,43 @@
 """引擎 A：源头解析（无损原图）。
 
-对自有内容，若提供平台分享链接，调用解析服务（如 parse-video-py 的 FastAPI/MCP
-接口）直接取回平台存储的无水印原始资源——画质零损失，是最理想路径。
+对**自有或已获授权**的内容，若提供平台分享链接，调用解析服务直接取回平台存储的
+无水印原始资源——画质零损失，是最理想路径。不得用于他人内容或批量抓取。
+
+参考实现（一手契约，fluidcat/parse-video-py）：
+- 服务启动 ``uvicorn main:app --reload``（默认端口 8000，可选 Basic Auth
+  PARSE_VIDEO_USERNAME / PARSE_VIDEO_PASSWORD），另支持 MCP ``/mcp``。
+- 解析接口是 ``GET /video/share/url/parse?url=<分享链接>``（不是 POST /parse）。
+- 成功响应（HTTP 状态码恒为 200，业务结果看 body 的 code）：
+  ``{"code":200,"msg":"解析成功","data":{"author":{...},"title":"...",
+  "video_url":"...","images":[{"url":"...","live_photo_url":...}],
+  "cover_url":"...","music_url":"..."}}``
+- 失败时 HTTP 仍是 200，但 body 是 ``{"code":500,"msg":"..."}`` —— 必须按
+  ``code != 200`` 判失败，不能只看 HTTP 状态码。
+- 小红书图集高清无水印逻辑（parser/redbook.py）：从 urlDefault 提取 image_id，
+  改写为 ``https://ci.xiaohongshu.com/notes_pre_post/{spectrum}{image_id}?imageView2/format/jpg``；
+  不含 notes_pre_post 的原地址回退处理。本模块对服务返回的图片地址做保守的同类标准化。
 
 设计：
-- 解析服务地址可配置（环境变量 PARSE_SERVICE_URL 或构造参数），默认 http://127.0.0.1:8001
-- 未配置/不可达 → available=False → Orchestrator 回退
-- 解析失败（链接无效、平台不支持、超时）→ 抛 ParseFailedError → 回退
-- 支持返回图片的 URL 或直接 base64/二进制
+- 服务地址可配置：``PARSE_VIDEO_SERVICE_URL`` > 旧 ``PARSE_SERVICE_URL`` > 默认 127.0.0.1:8001。
+  默认不用 8000 是因为本服务自身占用 8000；parse-video-py 若跑默认 8000 请显式配置。
+- ``available`` 采用**惰性**判定（只检查 requests 已装且地址非空，不发网络请求）。
+  真实连通性在 execute 时验证并细分错误，避免 /health 不存在或根路径被 Basic Auth 拦截
+  导致的误判，也避免在 select_order / describe_engines 中反复探测网络。
+- 宽松解析：优先真实 ``code/msg/data`` 包装 + ``images[].url``；兼容自建服务的裸
+  ``image_url`` / ``no_watermark_url`` / 裸 data / ``imageList``。
+- 图集：读取 ``ctx.image_index``（默认 0）选择第 N 张；无图集时用 video_url /
+  cover_url 后备。返回 meta 含 title/author/selected_index/total_images/source_platform。
+- requests 是可选依赖：缺失时该引擎不可用（available=False），不阻断服务导入/启动。
 """
 
+import base64
 import os
 import time
+from typing import NamedTuple
 
 from PIL import Image
 from io import BytesIO
 
-# requests 是「引擎A 源头解析」的可选依赖：未安装时该引擎不可用（available=False），
-# 但不应导致整个 FastAPI 服务无法导入/启动。使用时再导入，缺失时优雅降级。
 try:
     import requests
 except ImportError:  # pragma: no cover - 取决于运行环境
@@ -29,6 +49,81 @@ from .fusion import FusionEngine, EngineOutcome
 from pipeline.states import EngineKind
 
 
+_COMPLIANCE_NOTE = (
+    "仅自有或已授权内容：直接取回平台无水印原图，画质零损失；请勿用于他人内容或批量抓取。"
+)
+_DEFAULT_SERVICE_URL = "http://127.0.0.1:8001"  # 8000 被本服务占用，故默认 8001
+_PARSE_PATH = "/video/share/url/parse"
+
+_PLATFORM_HINTS = (
+    ("xiaohongshu", "xiaohongshu"), ("xhslink", "xiaohongshu"),
+    ("douyin", "douyin"), ("kuaishou", "kuaishou"),
+    ("bilibili", "bilibili"), ("weibo", "weibo"),
+)
+
+
+class _Resource(NamedTuple):
+    """选中的待下载资源。"""
+
+    url: str | None
+    kind: str                 # image | video | cover | none
+    selected_index: int
+    total_images: int
+    cover_url: str | None = None
+
+
+def _upgrade_xhs_hd_url(url: str) -> str:
+    """参考 parse-video-py/parser/redbook.py 做小红书图集高清地址保守标准化。
+
+    只处理明确的小红书原始图片地址；已是 ci.xiaohongshu.com/notes_pre_post 的地址
+    或非小红书地址原样返回，避免对服务已给的高清地址二次改写。
+    """
+    if not url or not ("xiaohongshu" in url or "xhscdn" in url):
+        return url
+    if "ci.xiaohongshu.com/notes_pre_post" in url:
+        return url
+    tail = url.split("?")[0].rstrip("/").split("/")[-1]
+    # urlDefault 常带 "!nd_dft_wgth_1080" 之类的质量后缀与扩展名，先剥掉
+    image_id = tail.split("!")[0]
+    image_id = image_id.rsplit(".", 1)[0] if "." in image_id else image_id
+    if not image_id or len(image_id) < 8 or not image_id.isalnum():
+        return url
+    spectrum = "spectrum/" if "spectrum" in url else ""
+    return (
+        f"https://ci.xiaohongshu.com/notes_pre_post/{spectrum}{image_id}"
+        "?imageView2/format/jpg"
+    )
+
+
+def _video_first_frame(content: bytes):
+    """从视频字节取首帧为静态图（cv2 可选）；失败返回 None。"""
+    import tempfile
+
+    try:
+        import cv2
+    except ImportError:
+        return None
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as fh:
+            fh.write(content)
+            path = fh.name
+        cap = cv2.VideoCapture(path)
+        ok, frame = cap.read()
+        cap.release()
+        if ok and frame is not None:
+            return Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    except Exception:
+        return None
+    finally:
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    return None
+
+
 class SourceEngine(FusionEngine):
     """源头解析引擎（引擎 A）。"""
 
@@ -37,63 +132,227 @@ class SourceEngine(FusionEngine):
     label = "引擎A · 源头解析（无损原图）"
 
     def __init__(self, service_url: str | None = None, timeout: float = 8.0):
-        self.service_url = service_url or os.getenv("PARSE_SERVICE_URL", "http://127.0.0.1:8001")
+        self.service_url = (
+            service_url
+            or os.getenv("PARSE_VIDEO_SERVICE_URL")
+            or os.getenv("PARSE_SERVICE_URL")
+            or _DEFAULT_SERVICE_URL
+        )
         self.timeout = timeout
 
     @property
     def available(self) -> bool:
-        # requests 未安装 → 引擎A 不可用，回退到其他引擎（不阻断服务启动）
-        if requests is None:
-            return False
-        # 只有配置了分享链接且解析服务可达时才可用
-        url = os.getenv("PARSE_SERVICE_URL", self.service_url)
-        if not url:
-            return False
-        try:
-            requests.get(f"{url.rstrip('/')}/health", timeout=1.5)
-            return True
-        except Exception:
-            return False
+        """惰性判定：依赖已装且地址已配置即视为可用，不做网络探测。
 
+        真实连通性交给 execute 校验，失败会抛带 kind/hint 的 ParseFailedError，
+        Orchestrator 据此回退到后续引擎。
+        """
+        return requests is not None and bool((self.service_url or "").strip())
+
+    # ---------- 请求构造 ----------
+    def _auth_headers(self) -> dict[str, str] | None:
+        """parse-video-py 可选 Basic Auth（PARSE_VIDEO_USERNAME/PASSWORD）。
+
+        只给解析服务放行凭据，图片 CDN 下载不带该头，避免凭据外泄。
+        """
+        user = os.getenv("PARSE_VIDEO_USERNAME") or ""
+        pwd = os.getenv("PARSE_VIDEO_PASSWORD") or ""
+        if not user and not pwd:
+            return None
+        token = base64.b64encode(f"{user}:{pwd}".encode("utf-8")).decode("ascii")
+        return {"Authorization": f"Basic {token}"}
+
+    def _parse_endpoint(self) -> str:
+        return f"{self.service_url.rstrip('/')}{_PARSE_PATH}"
+
+    # ---------- 宽松响应解析 ----------
+    @staticmethod
+    def _unwrap(payload) -> dict:
+        """解析 code/msg/data 包装；code!=200（即使 HTTP 200）视为失败。"""
+        if not isinstance(payload, dict):
+            raise ParseFailedError(
+                "解析服务返回格式异常（不是 JSON 对象）",
+                kind="parse_failed",
+                hint="检查 PARSE_SERVICE_URL 是否指向 parse-video-py 的 /video/share/url/parse 接口。",
+            )
+        code = payload.get("code")
+        if code is not None:
+            try:
+                ok = int(code) == 200
+            except (TypeError, ValueError):
+                ok = False
+            if not ok:
+                msg = payload.get("msg") or payload.get("message") or "未知错误"
+                raise ParseFailedError(
+                    f"源头解析失败（code={code}）：{msg}",
+                    kind="parse_failed",
+                    hint="确认分享链接有效且平台受支持；服务接口可能已变更。仅处理自有内容。",
+                )
+        data = payload.get("data")
+        # 裸 data（自建兼容服务）或整个 payload 就是 data（旧格式）
+        return data if isinstance(data, dict) else payload
+
+    @staticmethod
+    def _extract_urls(data: dict) -> tuple[list[str], str | None, str | None]:
+        """提取图集 URL 列表、video_url、cover_url，优先真实 images[].url。"""
+        images: list[str] = []
+        raw = data.get("images") or data.get("imageList") or []
+        if isinstance(raw, list):
+            for item in raw:
+                if isinstance(item, str):
+                    url = item
+                elif isinstance(item, dict):
+                    url = (item.get("url") or item.get("urlDefault")
+                           or item.get("url_hd") or item.get("image_url"))
+                else:
+                    continue
+                if url:
+                    images.append(_upgrade_xhs_hd_url(str(url)))
+        # 旧格式单图兼容（真实格式已命中时不覆盖顺序）
+        for key in ("image_url", "no_watermark_url", "imageUrl"):
+            url = data.get(key)
+            if url and str(url) not in images:
+                images.append(str(url))
+        video_url = data.get("video_url") or data.get("videoUrl")
+        cover_url = data.get("cover_url") or data.get("coverUrl")
+        return images, (str(video_url) if video_url else None), (str(cover_url) if cover_url else None)
+
+    @staticmethod
+    def _normalize_index(value) -> int:
+        try:
+            idx = int(value)
+        except (TypeError, ValueError):
+            idx = 0
+        return max(0, idx)
+
+    @staticmethod
+    def _select_resource(images: list[str], video_url: str | None,
+                         cover_url: str | None, image_index: int) -> _Resource:
+        """选图：图集按 image_index（越界回退第 0 张），否则 video_url / cover_url。"""
+        if images:
+            idx = image_index if image_index < len(images) else 0
+            return _Resource(images[idx], "image", idx, len(images), cover_url)
+        if video_url:
+            return _Resource(video_url, "video", 0, 0, cover_url)
+        if cover_url:
+            return _Resource(cover_url, "cover", 0, 0, cover_url)
+        return _Resource(None, "none", image_index, 0, cover_url)
+
+    @staticmethod
+    def _platform(source_url: str | None, data: dict) -> str:
+        explicit = data.get("source_platform") or data.get("platform")
+        if explicit:
+            return str(explicit)
+        s = (source_url or "").lower()
+        for key, name in _PLATFORM_HINTS:
+            if key in s:
+                return name
+        return "unknown"
+
+    # ---------- 主流程 ----------
     def execute(self, ctx: ProcessContext) -> EngineOutcome:
         if requests is None:
             raise ParseFailedError(
                 "源头解析依赖 requests 未安装",
-                hint="pip install requests 后重启服务；或用普通图片输入走其他引擎",
+                kind="engine_unavailable",
+                hint="pip install requests 后重启服务；或用普通图片输入走引擎B/OpenCV。",
             )
         if not ctx.source_url:
-            raise ParseFailedError("引擎A需要分享链接（source_url），当前输入为空")
+            raise ParseFailedError(
+                "引擎A需要分享链接（source_url），当前输入为空",
+                kind="invalid_input",
+                hint="提供自有内容的平台分享链接，或改上传图片走其他引擎。",
+            )
         if not self.available:
             raise ParseFailedError(
-                "源头解析服务不可用（未启动或地址错误）",
-                hint="设置环境变量 PARSE_SERVICE_URL 指向 parse-video-py 服务",
+                "源头解析服务地址未配置",
+                kind="service_unreachable",
+                hint="设置 PARSE_SERVICE_URL 指向 parse-video-py（如 http://127.0.0.1:8001）。",
             )
 
         t0 = time.perf_counter()
+        headers = self._auth_headers()
         try:
-            resp = requests.post(
-                f"{self.service_url.rstrip('/')}/parse",
-                json={"url": ctx.source_url},
+            resp = requests.get(
+                self._parse_endpoint(),
+                params={"url": ctx.source_url},
+                headers=headers,
                 timeout=self.timeout,
             )
-            if resp.status_code != 200:
-                raise ParseFailedError(f"解析服务返回 {resp.status_code}", cause=None)
-            data = resp.json()
-            image_url = data.get("image_url") or data.get("no_watermark_url")
-            if not image_url:
-                raise ParseFailedError("解析结果中无图片地址")
-            img_resp = requests.get(image_url, timeout=self.timeout)
-            image = Image.open(BytesIO(img_resp.content)).convert("RGB")
-        except ParseFailedError:
-            raise
         except Exception as e:
-            raise ParseFailedError(f"源头解析失败: {e}", cause=e)
+            raise ParseFailedError(
+                f"源头解析服务不可达：{e}",
+                cause=e, kind="service_unreachable",
+                hint=("确认 parse-video-py 已启动（uvicorn main:app --reload，默认 8000）；"
+                      "本服务默认探测 8001，请用 PARSE_SERVICE_URL 指向正确地址。"),
+            )
+        if getattr(resp, "status_code", 200) != 200:
+            raise ParseFailedError(
+                f"解析服务返回 HTTP {resp.status_code}",
+                kind="service_unreachable",
+                hint="检查服务地址与 Basic Auth 配置；parse-video-py 正常应返回 HTTP 200。",
+            )
+        try:
+            payload = resp.json()
+        except Exception as e:
+            raise ParseFailedError(
+                "解析服务返回非 JSON 内容", cause=e, kind="parse_failed",
+                hint="确认请求的是 /video/share/url/parse 且未返回登录页/反爬页面。",
+            )
+
+        data = self._unwrap(payload)
+        images, video_url, cover_url = self._extract_urls(data)
+        image_index = self._normalize_index(getattr(ctx, "image_index", 0))
+        resource = self._select_resource(images, video_url, cover_url, image_index)
+        if not resource.url:
+            raise ParseFailedError(
+                "解析结果中无图片地址（既无 images[].url 也无 video_url/cover_url）",
+                kind="no_image_url",
+                hint="确认链接是图文或视频笔记且平台受支持；仅处理自有或已授权内容。",
+            )
+
+        # 视频笔记优先用 cover_url 静态封面，否则尝试取视频首帧。
+        target = resource.url
+        if resource.kind == "video" and resource.cover_url:
+            target = resource.cover_url
+        try:
+            img_resp = requests.get(target, timeout=self.timeout)
+            if getattr(img_resp, "status_code", 200) != 200:
+                raise RuntimeError(f"图片下载返回 HTTP {img_resp.status_code}")
+            if resource.kind == "video" and not resource.cover_url:
+                frame = _video_first_frame(img_resp.content)
+                if frame is None:
+                    raise RuntimeError("视频无封面且无法解码首帧")
+                image = frame
+            else:
+                image = Image.open(BytesIO(img_resp.content)).convert("RGB")
+        except Exception as e:
+            raise ParseFailedError(
+                f"图片下载或解码失败：{e}", cause=e, kind="image_download_failed",
+                hint="图片地址可能已过期或网络受限；稍后重试，或改用图片输入走引擎B。",
+            )
+
+        author = data.get("author")
+        if not isinstance(author, (dict, str)):
+            author = author if author is None else str(author)
+        meta = {
+            "source_url": ctx.source_url,
+            "image_url": resource.url,
+            "resource_kind": resource.kind,
+            "title": data.get("title") or "",
+            "author": author,
+            "selected_index": resource.selected_index,
+            "total_images": resource.total_images,
+            "source_platform": self._platform(ctx.source_url, data),
+            "note": _COMPLIANCE_NOTE,
+        }
+        if images and image_index >= len(images):
+            meta["index_clamped"] = True  # 选择的图集序号越界，已回退第 0 张
 
         return EngineOutcome(
             image=image,
             engine=self.name,
             lossless=True,  # 源头取原图，画质零损失
             elapsed_ms=round((time.perf_counter() - t0) * 1000, 1),
-            meta={"source_url": ctx.source_url, "image_url": image_url,
-                  "note": "直接取回平台无水印原图"},
+            meta=meta,
         )

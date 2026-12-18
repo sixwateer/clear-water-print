@@ -882,6 +882,7 @@ async def _build_context(
     strict_quality: bool,
     framework: str = "smart",
     prompt: str = "",
+    image_index: int = 0,
 ) -> tuple[ProcessContext | None, JSONResponse | None]:
     """从请求参数构建处理上下文。
 
@@ -910,6 +911,7 @@ async def _build_context(
     ctx = ProcessContext(
         image=image,
         source_url=source_url,
+        image_index=image_index,
         watermark_type=watermark_type,
         template_id=template_id,
         rects=list(rect_list),
@@ -929,7 +931,8 @@ async def _build_context(
 async def process_fusion(
     file: UploadFile | None = File(None, description="原始图片"),
     rects: str = Form("", description="水印框 JSON（原图坐标）"),
-    source_url: str | None = Form(None, description="平台分享链接（引擎A输入）"),
+    source_url: str | None = Form(None, description="平台分享链接（引擎A输入，仅限自有内容）"),
+    image_index: int = Form(0, description="图集取第几张（从0开始，默认0；引擎A用）"),
     watermark_type: str = Form("auto", description="auto | template | generic"),
     template_id: str | None = Form(None, description="固定水印模板ID（Alpha引擎）"),
     strength: int = Form(2),
@@ -948,7 +951,7 @@ async def process_fusion(
     ctx, err = await _build_context(
         file, rects, source_url, watermark_type, template_id,
         strength, enhance, face, authorized, prefer_engine, strict_quality,
-        framework, prompt,
+        framework, prompt, image_index=image_index,
     )
     if err:
         return err
@@ -1073,6 +1076,7 @@ async def process_fusion_json(
     file: UploadFile | None = File(None),
     rects: str = Form(""),
     source_url: str | None = Form(None),
+    image_index: int = Form(0, description="图集取第几张（从0开始，默认0；引擎A用）"),
     watermark_type: str = Form("auto"),
     template_id: str | None = Form(None),
     strength: int = Form(2),
@@ -1089,7 +1093,7 @@ async def process_fusion_json(
     ctx, err = await _build_context(
         file, rects, source_url, watermark_type, template_id,
         strength, enhance, face, authorized, prefer_engine, strict_quality,
-        framework, prompt,
+        framework, prompt, image_index=image_index,
     )
     if err:
         return err

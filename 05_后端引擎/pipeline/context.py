@@ -22,6 +22,7 @@ class ProcessContext:
     # --- 输入 ---
     image: Image.Image | None = None            # 图片输入（路线 B / Alpha）
     source_url: str | None = None               # 分享链接（引擎 A 输入）
+    image_index: int = 0                        # 图集取第几张（从 0 开始，引擎 A 可选）
     watermark_type: str = "auto"                # auto | template | generic
     template_id: str | None = None              # 指定水印模板（Alpha 引擎）
     rects: list[dict] = field(default_factory=list)  # 当前引擎使用的框（可能被检测结果改写）

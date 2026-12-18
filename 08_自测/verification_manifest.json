@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-18",
+  "project": "净像 Watermark Studio",
+  "purpose": "machine-readable verification manifest for other AI agents to re-run and audit",
+  "environment": {
+    "python": "py -3 (WindowsApps Python 3.13.14)",
+    "broken_python": "C:/Users/16044/.workbuddy/binaries/python/versions/3.13.12 (deps lost on 2026-12-13, DO NOT USE)",
+    "node": "system node",
+    "note": "Use py -3 for all backend commands. WorkBuddy 3.13.12 env is broken."
+  },
+  "compliance": {
+    "scope": "only self-owned or explicitly authorized content",
+    "source_parsing": "no batch crawling; authorized confirmation required",
+    "gate": "preview-confirm-before-download in all three clients"
+  },
+  "test_suites": [
+    {"id": "backend", "cmd": "cd 05_后端引擎 && py -3 -m unittest discover -s tests", "expected": 124, "passed": 124, "failed": 0, "skipped": 9, "skip_reason": "PDF tests need pymupdf not installed in py -3 env; includes 19 new source-engine tests"},
+    {"id": "miniapp", "cmd": "cd 04_小程序版 && for t in test_new_features test_line_inpaint test_faint_edge test_batch test_inpaint_edge; do node tests/$t.js; done", "expected": 38, "passed": 38, "failed": 0},
+    {"id": "html", "cmd": "cd 08_自测/html && for t in run test_normal_page test_flow_gate test_batch_e2e test_download_flow test_browser_compat test_mobile_compat test_lama_gate test_folder_import test_batch_safety test_batch_faint; do node $t.js; done", "expected": 172, "passed": 172, "failed": 0}
+  ],
+  "total_passed": 334,
+  "total_failed": 0,
+  "capability_checks": [
+    {"id": "batch_13_images", "cmd": "py -3 05_后端引擎/tools/batch_xhs_removal.py <dir> -o <out>", "evidence": "xhs_batch_13/验证报告.md", "criteria": ["13/13 success", "stroke pixels byte-identical", "outside-box zero changes"]},
+    {"id": "pdf_batch", "endpoint": "POST /api/v2/batch/pdf", "criteria": ["3-page PDF in/out", "X-Pdf-Errors empty", "no black blocks", "handwriting intact"]},
+    {"id": "framework_faint_white", "criteria": ["K=210 pull to paper baseline", "gray<210 untouched", "digit-safe"]},
+    {"id": "source_engine_contract", "reference": "github fluidcat/parse-video-py README+main.py+parser/redbook.py", "criteria": ["GET /video/share/url/parse?url=", "code/msg/data wrapper", "images[].url", "code!=200=fail"]}
+  ],
+  "module_ownership": {
+    "backend_only": ["source_engine", "lama_engine", "reverse_alpha(full)", "pdf_watermark(PyMuPDF)", "batch API orchestration", "auth/keys"],
+    "html_frontend": ["faint_engine.js", "batch_module.js", "flow_gate.js", "PDF.js+pdf-lib export", "localStorage templates", "candidate-box UI"],
+    "shared_algorithm": ["faint (21x21 baseline, d in [3,55], gray<150 protected, taper 35/55)", "multi-rect locate", "stroke-preserve gate"],
+    "excluded": ["video inpainting", "Real-ESRGAN", "GFPGAN", "Florence-2", "SAM", "PWA/cloud sync"]
+  },
+  "known_limits": [
+    "faint_white K=210 may delete very light ink digits (gray>=210); use faint or manual box for those",
+    "PDF 9 tests skip when pymupdf absent",
+    "source parsing is for self-owned content only"
+  ]
+}

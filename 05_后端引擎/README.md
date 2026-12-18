@@ -119,6 +119,25 @@ pip install simple-lama-inpainting
 新增响应头：`X-Framework-Used`（实际使用的框架）、`X-Prompt-Intent`（意图摘要，JSON 转义）、
 `X-Strict-Box`（是否应用严格框内）。均已加入 `Access-Control-Expose-Headers`。
 
+### 引擎A 源头解析（parse-video-py 契约）
+
+`source_url` + `prefer_engine=source` 会调用本地解析服务直接取原图（无损）。**仅用于自有或已授权内容。**
+
+| 环境变量 | 默认 | 说明 |
+|---|---|---|
+| `PARSE_VIDEO_SERVICE_URL` | `http://127.0.0.1:8001` | 解析服务地址；旧名 `PARSE_SERVICE_URL` 兼容。默认不用 8000 是因本服务自身占用，若解析服务跑默认 8000 请显式设置 |
+| `PARSE_VIDEO_USERNAME` / `PARSE_VIDEO_PASSWORD` | 空 | 解析服务可选 Basic Auth；凭据只发给解析接口，不发给图片 CDN |
+
+契约（参考 fluidcat/parse-video-py）：`GET /video/share/url/parse?url=<分享链接>`；HTTP 恒 200，
+成功 body 为 `{"code":200,"msg":"解析成功","data":{"title":...,"author":...,"images":[{"url":...}],"video_url":...,"cover_url":...}}`；
+**失败时 HTTP 仍 200 但 `code=500`**，因此按 body 的 `code != 200` 判失败。图集用 `image_index`（表单参数，从 0 开始，
+默认 0）选第 N 张，无图集时回退 `video_url`/`cover_url`。meta 返回 `title/author/selected_index/total_images/source_platform`。
+兼容自建服务裸 `image_url` / `no_watermark_url` / 裸 data 格式。
+
+错误分类（`error.details.kind`）：`service_unreachable`（服务未启/地址错，提示 uvicorn 启动）、`parse_failed`
+（`code!=200`、链接无效或平台不支持）、`no_image_url`（无图集/视频地址）、`image_download_failed`（图片过期/网络受限）。
+`available` 为惰性判定（不做网络探测），真实连通性在 `execute` 时校验并自动回退到后续引擎。
+
 提示词规则示例：
 
 ```
