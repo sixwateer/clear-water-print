@@ -1,0 +1,190 @@
+{
+  "created_at": "2026-12-18 18:23:01",
+  "purpose": "PDF 去水印测试素材库 + 权威基线（源图哈希不可改写）",
+  "source_dir": "C:\\Users\\16044\\Documents\\xwechat_files\\wxid_61an2vkkekea22_f358\\temp\\RWTemp\\2026-12\\9e20f478899dc29eb19741386f9343c8",
+  "page_order_note": "page01..page13 按用户 image#1..13 顺序",
+  "count": 13,
+  "pages": [
+    {
+      "page": 1,
+      "source_name": "f5b2cc1db2872fb0556164b809aace71.jpg",
+      "lib_file": "page01.jpg",
+      "bytes": 536183,
+      "md5": "22b7f41079ddbbebf298a3a29679bfd2",
+      "sha256": "73c0d045948c316635b71ebaeb19feee0b534ea6f1b78aee00b5ea5993289f8f",
+      "size": [
+        1440,
+        1798
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 2,
+      "source_name": "0f70984baf8fcb8327eccee0e799d72a.jpg",
+      "lib_file": "page02.jpg",
+      "bytes": 674459,
+      "md5": "d191293ef5111ef6280385c4c152fef1",
+      "sha256": "8a00be60fb2033c42ae920f0c4eef477d9e8316d58ab3e69b3a4d1ca7041bc37",
+      "size": [
+        1440,
+        2038
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 3,
+      "source_name": "3196124f54670e396f04ffcbf7fec6cc.jpg",
+      "lib_file": "page03.jpg",
+      "bytes": 242445,
+      "md5": "163c7ea53a301a8f8522d739cf32c16c",
+      "sha256": "50e0b70119df443cb793b1b3fa82d0f325c1babb7acc77935edc7f0a288c24ef",
+      "size": [
+        1440,
+        1782
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 4,
+      "source_name": "7d88b230be3bcf1d7812d250daa6cafb.jpg",
+      "lib_file": "page04.jpg",
+      "bytes": 525840,
+      "md5": "5022d36b153e8e4bb6fb6821defac783",
+      "sha256": "62f9a0863ea4d3da8f2f9be4bd2ae8ec58a09cf77880a2b110bf8b0eec5e8119",
+      "size": [
+        1440,
+        2058
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 5,
+      "source_name": "39ed2f349ef9eb9dbd8ed01808633063.jpg",
+      "lib_file": "page05.jpg",
+      "bytes": 535102,
+      "md5": "ed0d9bea22468d66ac5e0c2ba9751dc6",
+      "sha256": "69f828a406e8e1fd6336892c96a0fb0639d250a80d5f4460d86270e0e9cf7472",
+      "size": [
+        1440,
+        1752
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 6,
+      "source_name": "ed34aaae6723c37d534c051766f08090.jpg",
+      "lib_file": "page06.jpg",
+      "bytes": 515045,
+      "md5": "23681063ea37dc4e6aa18d9df04f1b77",
+      "sha256": "8459db857ddc1bd1de69c87a50a0aa23e8010b3f306ba580afbfef66e2cabb6e",
+      "size": [
+        1440,
+        2100
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 7,
+      "source_name": "6b556fd1127dadceb6ec67bdc734b582.jpg",
+      "lib_file": "page07.jpg",
+      "bytes": 631122,
+      "md5": "877e6c3733c9a92f929258d48a67ca1d",
+      "sha256": "387f60f0f7cbe4a884833a3c798b5fb52601e4f1d1c19dea0ca24cf307dc8a3d",
+      "size": [
+        1440,
+        1728
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 8,
+      "source_name": "eeb73ea6787ba5bff3d134059e0176b8.jpg",
+      "lib_file": "page08.jpg",
+      "bytes": 815632,
+      "md5": "2d4d0e32bb9a5985958319b9e9c3aa3f",
+      "sha256": "3a238032c8b29ea25a824137769946c3e69e359a70c799ba9055034ed614a538",
+      "size": [
+        1440,
+        2130
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 9,
+      "source_name": "44c3b7459c6aab95a799884be7ce2773.jpg",
+      "lib_file": "page09.jpg",
+      "bytes": 643790,
+      "md5": "5eb7a2adab8af6e5fb5f7e5bc8d9e7d3",
+      "sha256": "593841bea971d3930e14c77e9ccd27633404aba0e73502cb38e0e07a2fd6a99d",
+      "size": [
+        1440,
+        1786
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 10,
+      "source_name": "575345696f7e866d41978c9d8fc04c38.jpg",
+      "lib_file": "page10.jpg",
+      "bytes": 813754,
+      "md5": "af9e57c82cea93e44b5e9e869ec282c0",
+      "sha256": "6565b36dd0f68361d54ecfb9514e717ffc4db31754cb0c72314880f4b836af30",
+      "size": [
+        1440,
+        2090
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 11,
+      "source_name": "671aee73eeeee6bf5288aed5601a0996.jpg",
+      "lib_file": "page11.jpg",
+      "bytes": 675572,
+      "md5": "3ebb39bc5946cdf4e0d10651fb612ccd",
+      "sha256": "412b0e8bb1764e4897b2d4c02cc086f8324f2f515acccb71789c9e8697b3a603",
+      "size": [
+        1440,
+        1736
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 12,
+      "source_name": "e860cab625d1eef783967054f3b74a7b.jpg",
+      "lib_file": "page12.jpg",
+      "bytes": 721010,
+      "md5": "8f38d4ef3a26af96ff74407448429772",
+      "sha256": "af6ad6e43d065ddd6da1f35d386a92c1ddfa6e9435153942ebed8b1ab95625cb",
+      "size": [
+        1440,
+        2084
+      ],
+      "mode": "RGB"
+    },
+    {
+      "page": 13,
+      "source_name": "4e8e7e0793f2b87c44fa17bdbc126645.jpg",
+      "lib_file": "page13.jpg",
+      "bytes": 226365,
+      "md5": "0daca13948b85154bd6268aab10deea3",
+      "sha256": "8d492f31bc606eadce3b53c707fd33293169837a840220a54d2a9222434a480b",
+      "size": [
+        1440,
+        786
+      ],
+      "mode": "RGB"
+    }
+  ],
+  "reference": {
+    "source": "C:\\Users\\16044\\WorkBuddy\\2026-11-16-19-35-51\\xhs_out\\小红书笔记_原图_前后对比.png",
+    "lib_file": "D:\\去水印\\06_素材与示例\\效果示例\\参考_小红书笔记_原图_前后对比.png",
+    "bytes": 208765,
+    "md5": "4e3ebf05ca244eb09bc5b0db9b441742",
+    "sha256": "d5b3e5c42b4cd840f5bec54bb4953a5e57acb4988d687554c424c0536ee3e852",
+    "size": [
+      1812,
+      624
+    ],
+    "mode": "RGB"
+  }
+}

@@ -1,0 +1,973 @@
+{
+  "generated_at": "2026-12-18 18:34:36",
+  "pages": [
+    {
+      "page": 1,
+      "rects": [
+        {
+          "x": 1323,
+          "y": 1669,
+          "w": 93,
+          "h": 69
+        },
+        {
+          "x": 1361,
+          "y": 1735,
+          "w": 55,
+          "h": 50
+        },
+        {
+          "x": 1132,
+          "y": 1738,
+          "w": 67,
+          "h": 43
+        },
+        {
+          "x": 1195,
+          "y": 1737,
+          "w": 49,
+          "h": 43
+        },
+        {
+          "x": 1257,
+          "y": 1737,
+          "w": 122,
+          "h": 44
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7308,
+          "faint_lifted": 6696,
+          "faint_removed_pct": 91.63,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 415
+        },
+        "smart": {
+          "faint_before": 7308,
+          "faint_lifted": 6173,
+          "faint_removed_pct": 84.47,
+          "stroke_kept": false,
+          "outside_changed": 0,
+          "elapsed_ms": 523
+        },
+        "texture": {
+          "faint_before": 7308,
+          "faint_lifted": 4779,
+          "faint_removed_pct": 65.39,
+          "stroke_kept": false,
+          "outside_changed": 0,
+          "elapsed_ms": 495
+        },
+        "average": {
+          "faint_before": 7308,
+          "faint_lifted": 5192,
+          "faint_removed_pct": 71.05,
+          "stroke_kept": false,
+          "outside_changed": 0,
+          "elapsed_ms": 371
+        },
+        "cv2_Telea": {
+          "faint_before": 7308,
+          "faint_lifted": 6305,
+          "faint_removed_pct": 86.28,
+          "stroke_kept": false,
+          "outside_changed": 0,
+          "elapsed_ms": 330
+        }
+      }
+    },
+    {
+      "page": 2,
+      "rects": [
+        {
+          "x": 1323,
+          "y": 1930,
+          "w": 92,
+          "h": 47
+        },
+        {
+          "x": 1131,
+          "y": 1978,
+          "w": 68,
+          "h": 43
+        },
+        {
+          "x": 1186,
+          "y": 1979,
+          "w": 71,
+          "h": 41
+        },
+        {
+          "x": 1253,
+          "y": 1979,
+          "w": 161,
+          "h": 40
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7342,
+          "faint_lifted": 6695,
+          "faint_removed_pct": 91.19,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 520
+        },
+        "smart": {
+          "faint_before": 7342,
+          "faint_lifted": 5989,
+          "faint_removed_pct": 81.57,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 438
+        },
+        "texture": {
+          "faint_before": 7342,
+          "faint_lifted": 6090,
+          "faint_removed_pct": 82.95,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 457
+        },
+        "average": {
+          "faint_before": 7342,
+          "faint_lifted": 6257,
+          "faint_removed_pct": 85.22,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 515
+        },
+        "cv2_Telea": {
+          "faint_before": 7342,
+          "faint_lifted": 6557,
+          "faint_removed_pct": 89.31,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 421
+        }
+      }
+    },
+    {
+      "page": 3,
+      "rects": [
+        {
+          "x": 1323,
+          "y": 1671,
+          "w": 93,
+          "h": 50
+        },
+        {
+          "x": 1337,
+          "y": 1674,
+          "w": 70,
+          "h": 35
+        },
+        {
+          "x": 1132,
+          "y": 1723,
+          "w": 127,
+          "h": 41
+        },
+        {
+          "x": 1252,
+          "y": 1723,
+          "w": 164,
+          "h": 39
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7147,
+          "faint_lifted": 6650,
+          "faint_removed_pct": 93.05,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 436
+        },
+        "smart": {
+          "faint_before": 7147,
+          "faint_lifted": 5935,
+          "faint_removed_pct": 83.04,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 381
+        },
+        "texture": {
+          "faint_before": 7147,
+          "faint_lifted": 6038,
+          "faint_removed_pct": 84.48,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 372
+        },
+        "average": {
+          "faint_before": 7147,
+          "faint_lifted": 6164,
+          "faint_removed_pct": 86.25,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 337
+        },
+        "cv2_Telea": {
+          "faint_before": 7147,
+          "faint_lifted": 6613,
+          "faint_removed_pct": 92.53,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 319
+        }
+      }
+    },
+    {
+      "page": 4,
+      "rects": [
+        {
+          "x": 1323,
+          "y": 1948,
+          "w": 93,
+          "h": 49
+        },
+        {
+          "x": 1133,
+          "y": 1998,
+          "w": 127,
+          "h": 40
+        },
+        {
+          "x": 1253,
+          "y": 1998,
+          "w": 161,
+          "h": 40
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7451,
+          "faint_lifted": 6866,
+          "faint_removed_pct": 92.15,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 445
+        },
+        "smart": {
+          "faint_before": 7451,
+          "faint_lifted": 6095,
+          "faint_removed_pct": 81.8,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 458
+        },
+        "texture": {
+          "faint_before": 7451,
+          "faint_lifted": 6062,
+          "faint_removed_pct": 81.36,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 414
+        },
+        "average": {
+          "faint_before": 7451,
+          "faint_lifted": 6363,
+          "faint_removed_pct": 85.4,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 372
+        },
+        "cv2_Telea": {
+          "faint_before": 7451,
+          "faint_lifted": 6641,
+          "faint_removed_pct": 89.13,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 349
+        }
+      }
+    },
+    {
+      "page": 5,
+      "rects": [
+        {
+          "x": 1323,
+          "y": 1643,
+          "w": 93,
+          "h": 49
+        },
+        {
+          "x": 1133,
+          "y": 1691,
+          "w": 66,
+          "h": 43
+        },
+        {
+          "x": 1189,
+          "y": 1691,
+          "w": 67,
+          "h": 43
+        },
+        {
+          "x": 1254,
+          "y": 1692,
+          "w": 161,
+          "h": 40
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7354,
+          "faint_lifted": 6744,
+          "faint_removed_pct": 91.71,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 457
+        },
+        "smart": {
+          "faint_before": 7354,
+          "faint_lifted": 6029,
+          "faint_removed_pct": 81.98,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 337
+        },
+        "texture": {
+          "faint_before": 7354,
+          "faint_lifted": 6202,
+          "faint_removed_pct": 84.34,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 356
+        },
+        "average": {
+          "faint_before": 7354,
+          "faint_lifted": 6262,
+          "faint_removed_pct": 85.15,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 294
+        },
+        "cv2_Telea": {
+          "faint_before": 7354,
+          "faint_lifted": 6637,
+          "faint_removed_pct": 90.25,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 284
+        }
+      }
+    },
+    {
+      "page": 6,
+      "rects": [
+        {
+          "x": 1324,
+          "y": 1993,
+          "w": 90,
+          "h": 45
+        },
+        {
+          "x": 1336,
+          "y": 1994,
+          "w": 79,
+          "h": 35
+        },
+        {
+          "x": 1132,
+          "y": 2042,
+          "w": 66,
+          "h": 40
+        },
+        {
+          "x": 1252,
+          "y": 2041,
+          "w": 165,
+          "h": 40
+        },
+        {
+          "x": 1190,
+          "y": 2043,
+          "w": 66,
+          "h": 40
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7236,
+          "faint_lifted": 6645,
+          "faint_removed_pct": 91.83,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 468
+        },
+        "smart": {
+          "faint_before": 7236,
+          "faint_lifted": 5563,
+          "faint_removed_pct": 76.88,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 456
+        },
+        "texture": {
+          "faint_before": 7236,
+          "faint_lifted": 5899,
+          "faint_removed_pct": 81.52,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 520
+        },
+        "average": {
+          "faint_before": 7236,
+          "faint_lifted": 6174,
+          "faint_removed_pct": 85.32,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 426
+        },
+        "cv2_Telea": {
+          "faint_before": 7236,
+          "faint_lifted": 6513,
+          "faint_removed_pct": 90.01,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 379
+        }
+      }
+    },
+    {
+      "page": 7,
+      "rects": [
+        {
+          "x": 1323,
+          "y": 1606,
+          "w": 93,
+          "h": 63
+        },
+        {
+          "x": 1188,
+          "y": 1668,
+          "w": 71,
+          "h": 41
+        },
+        {
+          "x": 1133,
+          "y": 1671,
+          "w": 66,
+          "h": 38
+        },
+        {
+          "x": 1255,
+          "y": 1670,
+          "w": 161,
+          "h": 37
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7853,
+          "faint_lifted": 7277,
+          "faint_removed_pct": 92.67,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 386
+        },
+        "smart": {
+          "faint_before": 7853,
+          "faint_lifted": 6598,
+          "faint_removed_pct": 84.02,
+          "stroke_kept": false,
+          "outside_changed": 0,
+          "elapsed_ms": 603
+        },
+        "texture": {
+          "faint_before": 7853,
+          "faint_lifted": 5805,
+          "faint_removed_pct": 73.92,
+          "stroke_kept": false,
+          "outside_changed": 0,
+          "elapsed_ms": 391
+        },
+        "average": {
+          "faint_before": 7853,
+          "faint_lifted": 5564,
+          "faint_removed_pct": 70.85,
+          "stroke_kept": false,
+          "outside_changed": 0,
+          "elapsed_ms": 307
+        },
+        "cv2_Telea": {
+          "faint_before": 7853,
+          "faint_lifted": 6683,
+          "faint_removed_pct": 85.1,
+          "stroke_kept": false,
+          "outside_changed": 0,
+          "elapsed_ms": 277
+        }
+      }
+    },
+    {
+      "page": 8,
+      "rects": [
+        {
+          "x": 1324,
+          "y": 2024,
+          "w": 90,
+          "h": 46
+        },
+        {
+          "x": 1132,
+          "y": 2072,
+          "w": 65,
+          "h": 39
+        },
+        {
+          "x": 1190,
+          "y": 2072,
+          "w": 67,
+          "h": 39
+        },
+        {
+          "x": 1253,
+          "y": 2072,
+          "w": 162,
+          "h": 36
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7315,
+          "faint_lifted": 6726,
+          "faint_removed_pct": 91.95,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 519
+        },
+        "smart": {
+          "faint_before": 7315,
+          "faint_lifted": 6029,
+          "faint_removed_pct": 82.42,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 423
+        },
+        "texture": {
+          "faint_before": 7315,
+          "faint_lifted": 5973,
+          "faint_removed_pct": 81.65,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 495
+        },
+        "average": {
+          "faint_before": 7315,
+          "faint_lifted": 6319,
+          "faint_removed_pct": 86.38,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 395
+        },
+        "cv2_Telea": {
+          "faint_before": 7315,
+          "faint_lifted": 6569,
+          "faint_removed_pct": 89.8,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 343
+        }
+      }
+    },
+    {
+      "page": 9,
+      "rects": [
+        {
+          "x": 1323,
+          "y": 1675,
+          "w": 93,
+          "h": 50
+        },
+        {
+          "x": 1188,
+          "y": 1725,
+          "w": 71,
+          "h": 41
+        },
+        {
+          "x": 1133,
+          "y": 1726,
+          "w": 65,
+          "h": 40
+        },
+        {
+          "x": 1254,
+          "y": 1726,
+          "w": 160,
+          "h": 40
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7217,
+          "faint_lifted": 6692,
+          "faint_removed_pct": 92.73,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 391
+        },
+        "smart": {
+          "faint_before": 7217,
+          "faint_lifted": 5914,
+          "faint_removed_pct": 81.95,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 349
+        },
+        "texture": {
+          "faint_before": 7217,
+          "faint_lifted": 5860,
+          "faint_removed_pct": 81.2,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 412
+        },
+        "average": {
+          "faint_before": 7217,
+          "faint_lifted": 6185,
+          "faint_removed_pct": 85.7,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 397
+        },
+        "cv2_Telea": {
+          "faint_before": 7217,
+          "faint_lifted": 6585,
+          "faint_removed_pct": 91.24,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 295
+        }
+      }
+    },
+    {
+      "page": 10,
+      "rects": [
+        {
+          "x": 1323,
+          "y": 1978,
+          "w": 91,
+          "h": 52
+        },
+        {
+          "x": 1189,
+          "y": 2029,
+          "w": 71,
+          "h": 41
+        },
+        {
+          "x": 1255,
+          "y": 2029,
+          "w": 160,
+          "h": 40
+        },
+        {
+          "x": 1132,
+          "y": 2031,
+          "w": 67,
+          "h": 39
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7414,
+          "faint_lifted": 6830,
+          "faint_removed_pct": 92.12,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 479
+        },
+        "smart": {
+          "faint_before": 7414,
+          "faint_lifted": 6151,
+          "faint_removed_pct": 82.96,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 506
+        },
+        "texture": {
+          "faint_before": 7414,
+          "faint_lifted": 6036,
+          "faint_removed_pct": 81.41,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 450
+        },
+        "average": {
+          "faint_before": 7414,
+          "faint_lifted": 6320,
+          "faint_removed_pct": 85.24,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 391
+        },
+        "cv2_Telea": {
+          "faint_before": 7414,
+          "faint_lifted": 6711,
+          "faint_removed_pct": 90.52,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 365
+        }
+      }
+    },
+    {
+      "page": 11,
+      "rects": [
+        {
+          "x": 1323,
+          "y": 1626,
+          "w": 93,
+          "h": 49
+        },
+        {
+          "x": 1189,
+          "y": 1676,
+          "w": 70,
+          "h": 42
+        },
+        {
+          "x": 1254,
+          "y": 1676,
+          "w": 162,
+          "h": 40
+        },
+        {
+          "x": 1133,
+          "y": 1677,
+          "w": 67,
+          "h": 40
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7462,
+          "faint_lifted": 6895,
+          "faint_removed_pct": 92.4,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 381
+        },
+        "smart": {
+          "faint_before": 7462,
+          "faint_lifted": 6135,
+          "faint_removed_pct": 82.22,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 387
+        },
+        "texture": {
+          "faint_before": 7462,
+          "faint_lifted": 6171,
+          "faint_removed_pct": 82.7,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 384
+        },
+        "average": {
+          "faint_before": 7462,
+          "faint_lifted": 6398,
+          "faint_removed_pct": 85.74,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 288
+        },
+        "cv2_Telea": {
+          "faint_before": 7462,
+          "faint_lifted": 6727,
+          "faint_removed_pct": 90.15,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 336
+        }
+      }
+    },
+    {
+      "page": 12,
+      "rects": [
+        {
+          "x": 1324,
+          "y": 1977,
+          "w": 90,
+          "h": 46
+        },
+        {
+          "x": 1253,
+          "y": 2025,
+          "w": 165,
+          "h": 41
+        },
+        {
+          "x": 1132,
+          "y": 2027,
+          "w": 68,
+          "h": 38
+        },
+        {
+          "x": 1190,
+          "y": 2027,
+          "w": 67,
+          "h": 39
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 7174,
+          "faint_lifted": 6617,
+          "faint_removed_pct": 92.24,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 482
+        },
+        "smart": {
+          "faint_before": 7174,
+          "faint_lifted": 5926,
+          "faint_removed_pct": 82.6,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 421
+        },
+        "texture": {
+          "faint_before": 7174,
+          "faint_lifted": 5844,
+          "faint_removed_pct": 81.46,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 491
+        },
+        "average": {
+          "faint_before": 7174,
+          "faint_lifted": 6171,
+          "faint_removed_pct": 86.02,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 429
+        },
+        "cv2_Telea": {
+          "faint_before": 7174,
+          "faint_lifted": 6470,
+          "faint_removed_pct": 90.19,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 358
+        }
+      }
+    },
+    {
+      "page": 13,
+      "rects": [
+        {
+          "x": 1358,
+          "y": 713,
+          "w": 57,
+          "h": 31
+        },
+        {
+          "x": 1264,
+          "y": 739,
+          "w": 32,
+          "h": 27
+        },
+        {
+          "x": 1322,
+          "y": 739,
+          "w": 92,
+          "h": 28
+        },
+        {
+          "x": 1288,
+          "y": 740,
+          "w": 43,
+          "h": 27
+        }
+      ],
+      "methods": {
+        "faint_white": {
+          "faint_before": 2279,
+          "faint_lifted": 2081,
+          "faint_removed_pct": 91.31,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 160
+        },
+        "smart": {
+          "faint_before": 2279,
+          "faint_lifted": 1769,
+          "faint_removed_pct": 77.62,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 147
+        },
+        "texture": {
+          "faint_before": 2279,
+          "faint_lifted": 1832,
+          "faint_removed_pct": 80.39,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 158
+        },
+        "average": {
+          "faint_before": 2279,
+          "faint_lifted": 1922,
+          "faint_removed_pct": 84.34,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 122
+        },
+        "cv2_Telea": {
+          "faint_before": 2279,
+          "faint_lifted": 2006,
+          "faint_removed_pct": 88.02,
+          "stroke_kept": true,
+          "outside_changed": 0,
+          "elapsed_ms": 134
+        }
+      }
+    }
+  ],
+  "frameworks": [
+    "faint_white",
+    "smart",
+    "texture",
+    "average",
+    "cv2_Telea"
+  ],
+  "summary": {
+    "faint_white": {
+      "avg_removed_pct": 92.08,
+      "stroke_kept_pages": 13,
+      "outside_clean_pages": 13,
+      "avg_ms": 426
+    },
+    "smart": {
+      "avg_removed_pct": 81.81,
+      "stroke_kept_pages": 11,
+      "outside_clean_pages": 13,
+      "avg_ms": 418
+    },
+    "texture": {
+      "avg_removed_pct": 80.21,
+      "stroke_kept_pages": 11,
+      "outside_clean_pages": 13,
+      "avg_ms": 415
+    },
+    "average": {
+      "avg_removed_pct": 83.28,
+      "stroke_kept_pages": 11,
+      "outside_clean_pages": 13,
+      "avg_ms": 357
+    },
+    "cv2_Telea": {
+      "avg_removed_pct": 89.43,
+      "stroke_kept_pages": 11,
+      "outside_clean_pages": 13,
+      "avg_ms": 322
+    }
+  }
+}

@@ -77,6 +77,12 @@ models/
 
 # ---------- 本项目：自测套件临时产物 ----------
 08_自测/html/_tmp/
+# PDF 去水印实测的大体积中间产物（PDF/逐页PNG/对照拼图），仅本地保留；
+# 报告文档(.md/.json)与总览图仍入库，供复跑与效果核验。
+08_自测/linear_algebra_pdf/*.pdf
+08_自测/linear_algebra_pdf/*.png
+!08_自测/linear_algebra_pdf/总览_13页_before_after.png
+08_自测/framework_compare/*.png
 08_自测/html/e2e.html
 
 # ---------- 本项目：批量模式自测依赖 ----------

@@ -1,0 +1,164 @@
+{
+  "generated_at": "2026-12-18 18:47:40",
+  "dpi": 150,
+  "framework": "faint_white",
+  "pdf": "D:\\去水印\\08_自测\\linear_algebra_pdf\\test_13pages_150dpi.pdf",
+  "response_headers": {
+    "X-Pdf-Pages": "13",
+    "X-Succeeded": "13",
+    "X-Failed": "0",
+    "X-Pdf-Errors": "[]"
+  },
+  "elapsed_ms": 9345,
+  "pages": [
+    {
+      "page": 1,
+      "zip_entry": "01.png",
+      "faint_before": 13499,
+      "faint_after": 440,
+      "faint_removed_pct": 96.74,
+      "stroke_pixels": 123953,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 2,
+      "zip_entry": "02.png",
+      "faint_before": 19257,
+      "faint_after": 645,
+      "faint_removed_pct": 96.65,
+      "stroke_pixels": 155232,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 3,
+      "zip_entry": "03.png",
+      "faint_before": 7147,
+      "faint_after": 0,
+      "faint_removed_pct": 100.0,
+      "stroke_pixels": 48181,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 4,
+      "zip_entry": "04.png",
+      "faint_before": 14933,
+      "faint_after": 440,
+      "faint_removed_pct": 97.05,
+      "stroke_pixels": 117269,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 5,
+      "zip_entry": "05.png",
+      "faint_before": 7516,
+      "faint_after": 10,
+      "faint_removed_pct": 99.87,
+      "stroke_pixels": 119323,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 6,
+      "zip_entry": "06.png",
+      "faint_before": 11054,
+      "faint_after": 203,
+      "faint_removed_pct": 98.16,
+      "stroke_pixels": 112546,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 7,
+      "zip_entry": "07.png",
+      "faint_before": 13583,
+      "faint_after": 382,
+      "faint_removed_pct": 97.19,
+      "stroke_pixels": 146302,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 8,
+      "zip_entry": "08.png",
+      "faint_before": 13285,
+      "faint_after": 370,
+      "faint_removed_pct": 97.21,
+      "stroke_pixels": 194775,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 9,
+      "zip_entry": "09.png",
+      "faint_before": 12795,
+      "faint_after": 304,
+      "faint_removed_pct": 97.62,
+      "stroke_pixels": 139037,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 10,
+      "zip_entry": "10.png",
+      "faint_before": 16101,
+      "faint_after": 494,
+      "faint_removed_pct": 96.93,
+      "stroke_pixels": 185436,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 11,
+      "zip_entry": "11.png",
+      "faint_before": 10210,
+      "faint_after": 137,
+      "faint_removed_pct": 98.66,
+      "stroke_pixels": 143611,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 12,
+      "zip_entry": "12.png",
+      "faint_before": 17109,
+      "faint_after": 563,
+      "faint_removed_pct": 96.71,
+      "stroke_pixels": 152820,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    },
+    {
+      "page": 13,
+      "zip_entry": "13.png",
+      "faint_before": 2282,
+      "faint_after": 0,
+      "faint_removed_pct": 100.0,
+      "stroke_pixels": 45816,
+      "stroke_identical": true,
+      "outside_roi_changed": 0,
+      "full_identical": false
+    }
+  ],
+  "summary": {
+    "count": 13,
+    "stroke_all_identical": true,
+    "outside_all_unchanged": true,
+    "avg_faint_removed_pct": 97.91
+  }
+}

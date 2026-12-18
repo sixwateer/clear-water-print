@@ -137,7 +137,9 @@ def auto_locate(image: Image.Image) -> list[dict] | None:
     src = np.asarray(image.convert("RGB"))
     gray = cv2.cvtColor(src, cv2.COLOR_RGB2GRAY)
     h, w = gray.shape[:2]
-    x0, y0 = int(w * 0.55), int(h * 0.80)  # 只看右下角
+    # 右下角起点放宽到 0.70h：短页（如 1440x786）水印相对位置更高，
+    # 固定 0.80h 会漏掉胶囊 logo；faint_white 只动浅灰，放宽不伤笔画。
+    x0, y0 = int(w * 0.55), int(h * 0.70)
     sub = gray[y0:, x0:]
     if sub.size == 0:
         return None
@@ -146,7 +148,7 @@ def auto_locate(image: Image.Image) -> list[dict] | None:
     wm = ((d >= DARK_LO) & (d <= DARK_HI) & (sub >= STROKE_GRAY)).astype(np.uint8) * 255
 
     n, _lab, stats, _cent = cv2.connectedComponentsWithStats(wm, 8)
-    rects = []
+    candidates = []
     for i in range(1, n):
         area = int(stats[i, cv2.CC_STAT_AREA])
         bx = int(stats[i, cv2.CC_STAT_LEFT])
@@ -154,14 +156,44 @@ def auto_locate(image: Image.Image) -> list[dict] | None:
         bw_ = int(stats[i, cv2.CC_STAT_WIDTH])
         bh_ = int(stats[i, cv2.CC_STAT_HEIGHT])
         ratio = bw_ / max(1, bh_)
-        if area >= 300 and ratio >= 1.1 and 25 <= bw_ <= 300 and 12 <= bh_ <= 90:
+        # 放宽小碎块门槛：账号号数字常被切成 w<25 的小块，需纳入后按带合并
+        if area >= 60 and bw_ >= 8 and bh_ >= 8 and 8 <= bh_ <= 90 and bw_ <= 400:
             blk = sub[by:by + bh_, bx:bx + bw_]
-            if float((blk < STROKE_GRAY).mean()) > 0.15:
+            if float((blk < STROKE_GRAY).mean()) > 0.18:
                 continue  # 手写碎片为主，不是水印块
-            pad = 4
-            rects.append({
-                "x": max(0, x0 + bx - pad), "y": max(0, y0 + by - pad),
-                "w": min(w, x0 + bx + bw_ + pad) - max(0, x0 + bx - pad),
-                "h": min(h, y0 + by + bh_ + pad) - max(0, y0 + by - pad),
-            })
+            candidates.append((bx, by, bw_, bh_))
+
+    # 同水平带合并：胶囊 logo 与账号号常被手写笔画切成多块，逐块会漏。
+    # 把 y 中心相近（<=18px）的块合成一个覆盖框；faint_white 只动 gray>=210，
+    # 框变大不会伤深墨笔画，却能把整行水印一次性覆盖（修复短页漏检）。
+    candidates.sort(key=lambda c: (c[1] + c[3] / 2, c[0]))
+    bands: list[list[tuple[int, int, int, int]]] = []
+    for c in candidates:
+        cy = c[1] + c[3] / 2
+        placed = False
+        for band in bands:
+            bcy = sum(b[1] + b[3] / 2 for b in band) / len(band)
+            if abs(cy - bcy) <= 18:
+                band.append(c)
+                placed = True
+                break
+        if not placed:
+            bands.append([c])
+
+    rects = []
+    for band in bands:
+        bx = min(c[0] for c in band)
+        by = min(c[1] for c in band)
+        ex = max(c[0] + c[2] for c in band)
+        ey = max(c[1] + c[3] for c in band)
+        bw_, bh_ = ex - bx, ey - by
+        # 合并后过窄的小带（孤立噪点）剔除；成带的水印保留
+        if bw_ < 20 or bh_ < 8:
+            continue
+        pad = 5
+        rects.append({
+            "x": max(0, x0 + bx - pad), "y": max(0, y0 + by - pad),
+            "w": min(w, x0 + bx + bw_ + pad) - max(0, x0 + bx - pad),
+            "h": min(h, y0 + by + bh_ + pad) - max(0, y0 + by - pad),
+        })
     return rects or None
