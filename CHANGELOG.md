@@ -4,6 +4,22 @@
 
 ---
 
+## v2.9 · 2026-12-18 — 后端版页面加源头解析链接框 + PDF 多页 + faint 框架
+
+### 后端版页面（`原始原型_对接后端版.html`）新能力
+- **源头解析链接框**：上传区新增"粘贴分享链接 → 解析原图"，调用 `/api/v2/process`（prefer_engine=source、source_url、authorized，不传 file/rects），直接展示平台无水印原图；失败时从 trace 提取可操作原因。仅自有内容，需后端解析服务。
+- **PDF 多页输入**：上传 accept 加 `application/pdf`；调 `/api/v2/batch/pdf`（逐页自动定位、faint_white、dpi=150），展示页数/成功/失败统计，支持下载合成 PDF 与逐页 ZIP。
+- **faint / faint_white 框架按钮**：补齐后端支持的两种浅灰水印框架及文案。
+- 交互修复：链接框阻止冒泡（避免触发文件选择）；PDF/源头模式"换一张"回到上传区；切换图片时恢复图片模式 UI。
+
+### 验证
+- 新增 `08_自测/html/test_backend_source_pdf.js`：16/16（UI 结构、框架定义、源头/PDF 请求契约、授权闸门）。
+- 后端版三套回归全绿：test_backend_page 18/18、test_backend_align 14/14、test_backend_source_pdf 16/16。
+- **真实联调**：启动 uvicorn 实测 `/api/v2/batch/pdf`（13 页 ZIP，X-Succeeded=13/X-Failed=0）；`/api/v2/process` 源头解析错误路径返回 422 + parse_failed（页面可正确提示），未授权 422。
+- 安装 uvicorn 到 `py -3` 环境（此前缺失，服务无法启动）。
+
+---
+
 ## v2.8 · 2026-12-18 — HTML双击版同步浅灰水印识别 + 真实13页端到端
 
 ### HTML 批量浅灰水印候选框（对齐后端识别能力）

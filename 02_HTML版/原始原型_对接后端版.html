@@ -141,6 +141,23 @@ select.select:focus{border-color:var(--primary)}
 .prompt-example-btn:hover{background:rgba(15,158,142,.08)}
 .prompt-input{width:100%;min-height:76px;padding:10px 11px;border:1px solid var(--line);border-radius:9px;font-family:inherit;font-size:12px;line-height:1.6;color:var(--ink);background:#FBFCFD;resize:vertical;outline:none}
 .prompt-input:focus{border-color:var(--primary)}
+/* 源头解析链接框 */
+.source-input{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;font-family:inherit;font-size:12px;color:var(--ink);background:#FBFCFD;outline:none}
+.source-input:focus{border-color:var(--primary)}
+.source-row{display:flex;gap:8px;align-items:stretch;margin-top:8px}
+.source-row input{flex:1;min-width:0}
+.source-row button{white-space:nowrap;padding:0 14px;border:1px solid var(--primary);background:var(--primary);color:#fff;border-radius:9px;font-size:12px;font-weight:600;cursor:pointer}
+.source-row button:disabled{opacity:.55;cursor:not-allowed}
+.source-note{font-size:11px;color:var(--ink-3);line-height:1.6;margin-top:6px}
+.drop-divider{display:flex;align-items:center;gap:10px;color:var(--ink-3);font-size:11px;margin:14px 0 6px}
+.drop-divider:before,.drop-divider:after{content:'';flex:1;height:1px;background:var(--line)}
+.source-zone{text-align:left;padding:2px 4px}
+/* PDF 批量结果卡片 */
+.pdf-result{padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#FBFCFD;margin-top:12px}
+.pdf-result h4{margin:0 0 8px;font-size:14px;color:var(--ink)}
+.pdf-result .pdf-stat{font-size:12px;color:var(--ink-2);line-height:1.8}
+.pdf-result .pdf-err{font-size:11px;color:#c0392b;line-height:1.6;margin-top:6px}
+.pdf-actions{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
 .prompt-intent{margin-top:9px;padding:9px 11px;background:rgba(15,158,142,.07);border-left:3px solid var(--primary);border-radius:7px;font-size:11.5px;color:var(--primary-dark);line-height:1.6}
 .prompt-note{margin-top:7px;font-size:10.5px;color:var(--ink-3)}
 .result-meta{margin:0 22px 14px;padding:10px 13px;background:rgba(15,158,142,.06);border-radius:9px;font-size:11.5px;color:var(--ink-2);line-height:1.7}
@@ -242,10 +259,18 @@ footer .disc{max-width:620px;margin:0 auto 8px;line-height:1.7}
       <div class="card-body">
         <div class="dropzone" id="dropzone">
           <div class="upload-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>
-          <h3>拖拽图片到这里，或点击上传</h3>
-          <p><span class="browse">选择文件</span> · 支持 JPG / PNG / WEBP</p>
-          <div class="file-types">建议单张 ≤ 20MB · 所有处理均在本地完成</div>
-          <input type="file" id="fileInput" accept="image/*" hidden>
+          <h3>拖拽图片 / PDF 到这里，或点击上传</h3>
+          <p><span class="browse">选择文件</span> · 支持 JPG / PNG / WEBP / PDF 多页</p>
+          <div class="file-types">建议单张 ≤ 20MB · 图片走本地内核，PDF 与源头解析走后端</div>
+          <input type="file" id="fileInput" accept="image/*,application/pdf" hidden>
+          <div class="drop-divider">或粘贴分享链接（源头解析）</div>
+          <div class="source-zone" onclick="event.stopPropagation()">
+            <div class="source-row">
+              <input class="source-input" id="sourceUrl" type="url" placeholder="粘贴小红书 / 抖音等分享链接">
+              <button id="btnParseSource" type="button">解析原图</button>
+            </div>
+            <div class="source-note">源头解析直接从平台取回无水印原图（零损失），仅用于你自己发布的内容；需后端已配置解析服务。</div>
+          </div>
         </div>
 
         <div class="editor" id="editor">
@@ -299,6 +324,8 @@ footer .disc{max-width:620px;margin:0 auto 8px;line-height:1.7}
           <button class="fw-item" data-key="text" onclick="setFramework('text')">文字水印<span>打卡照片</span></button>
           <button class="fw-item" data-key="texture" onclick="setFramework('texture')">纹理重建<span>衣物/木纹</span></button>
           <button class="fw-item" data-key="average" onclick="setFramework('average')">快速填充<span>最快</span></button>
+          <button class="fw-item" data-key="faint" onclick="setFramework('faint')">浅灰水印<span>保笔画</span></button>
+          <button class="fw-item" data-key="faint_white" onclick="setFramework('faint_white')">白纸浅灰<span>强去除</span></button>
           <button class="fw-item" data-key="prompt" onclick="setFramework('prompt')">提示词引导<span>按描述</span></button>
         </div>
         <div class="fw-desc" id="fwDesc">智能扩散：依据框外背景颜色向内推算，纯色/渐变背景近乎无痕</div>
@@ -353,9 +380,18 @@ footer .disc{max-width:620px;margin:0 auto 8px;line-height:1.7}
           <span class="tag after">修复后</span>
           <div class="compare-handle" id="handle" style="left:50%"></div>
         </div>
-        <div class="result-actions">
+        <div class="result-actions" id="imgActions">
           <button class="btn-primary" style="width:auto;padding:12px 28px" onclick="downloadResult()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>下载修复结果</button>
           <button class="btn-ghost" onclick="nextImage()" style="padding:12px 24px">换下一张照片</button>
+        </div>
+        <div class="pdf-result" id="pdfResult" style="display:none">
+          <h4>PDF 多页去水印完成</h4>
+          <div class="pdf-stat" id="pdfStat"></div>
+          <div class="pdf-err" id="pdfErr"></div>
+          <div class="pdf-actions">
+            <button class="btn-primary" style="width:auto;padding:12px 26px" onclick="downloadPdf()">下载修复后的 PDF</button>
+            <button class="btn-ghost" style="padding:12px 22px" onclick="downloadPdfZip()">下载逐页 PNG（ZIP）</button>
+          </div>
         </div>
       </div>
     </div>
@@ -432,7 +468,10 @@ dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');if(e.dataTransfer.f
 fi.onchange=e=>{if(e.target.files[0])loadFile(e.target.files[0])};
 
 function loadFile(file){
-  if(!file.type.startsWith('image/')){toast('请选择图片文件');return}
+  // PDF：走后端多页批量链路（不在单图画布展示）
+  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){handlePdf(file);return}
+  if(!file.type.startsWith('image/')){toast('请选择图片或 PDF 文件');return}
+  B.pdfMode=false;
   B.file=file;
   const reader=new FileReader();
   reader.onload=ev=>loadImageSrc(ev.target.result,file.name);
@@ -1105,6 +1144,8 @@ const FRAMEWORKS={
   text:{label:'文字水印',desc:'文字水印：去除水印相机的时间/地点文字，保留背景光影不留补丁'},
   texture:{label:'纹理重建',desc:'纹理重建：扩散重建后回注邻近衣物/木纹高频，纹理背景不糊成平色'},
   average:{label:'快速填充',desc:'快速填充：取边缘平均色平铺，适合面积很小、背景单一的目标'},
+  faint:{label:'浅灰水印',desc:'浅灰水印：只淡化 d∈[3,55] 的浅灰带，深墨笔画逐字节保留（白纸/浅底）'},
+  faint_white:{label:'白纸浅灰强去除',desc:'白纸浅灰：把 gray≥210 的浅灰水印拉回纸面纯白，深墨数字/笔画零损伤（仅纯白背景）'},
   prompt:{label:'提示词引导',desc:'提示词引导：按你输入的描述自动选择框架；未写提示词时用智能扩散'}
 };
 const PROMPT_RULES=[
@@ -1351,6 +1392,141 @@ async function callBackend(){
 /* ============================================================
    结果展示 / 对比 / 下载 / 服务检测 / 工具函数
    ============================================================ */
+/* ============================================================
+   源头解析：分享链接 → 无水印原图（引擎A，走 /api/v2/process）
+   prefer_engine=source，不传 file/rects；成功后直接展示平台原图。
+   ============================================================ */
+let B_SOURCE_URL=null, B_PDF=null;
+async function parseSourceFromUrl(){
+  const url=($('sourceUrl').value||'').trim();
+  if(!/^https?:\/\//i.test(url)){toast('请粘贴完整的 http(s) 分享链接');return}
+  if(!$('authCheck').checked){toast('请先勾选“我确认对此内容拥有处理权”');return}
+  await checkServer();
+  if(!B.serverOnline){toast('源头解析需后端服务运行（本地内核不支持）');return}
+  const btn=$('btnParseSource');btn.disabled=true;btn.textContent='解析中…';
+  setFlow(3);
+  try{
+    const fd=new FormData();
+    fd.append('source_url',url);
+    fd.append('prefer_engine','source');
+    fd.append('authorized','true');
+    fd.append('framework','smart');
+    fd.append('strength',String(B.strength));
+    fd.append('enhance',String(B.enhance));
+    fd.append('face',String(B.face));
+    const resp=await fetch(`${CONFIG.apiBase}/api/v2/process`,{method:'POST',body:fd});
+    if(!resp.ok){
+      let msg='';
+      try{
+        const j=await resp.json();
+        msg=j.error||j.detail||'';
+        // 从 trace 里取引擎失败的具体原因（源头解析服务不可达等）
+        if(!msg&&Array.isArray(j.trace)){
+          const f=[...j.trace].reverse().find(t=>t.event==='engine.failed'&&t.reason);
+          if(f)msg=f.reason;
+        }
+      }catch{}
+      throw new Error(msg||`HTTP ${resp.status}`);
+    }
+    const blob=await resp.blob();
+    B_SOURCE_URL=url;
+    const objUrl=URL.createObjectURL(blob);
+    // 源头解析返回的是无水印原图：直接作为"修复后"展示，原图位留空说明
+    S.resultData=objUrl;
+    $('imgAfter').src=objUrl;
+    $('imgBefore').removeAttribute('src');
+    $('imgBefore').style.clipPath='none';
+    $('handle').style.display='none';
+    $('resultMeta').innerHTML='<b>引擎A · 源头解析</b>：已从分享链接取回平台原图（无损）　<b>处理约束：</b>源头替换，非像素修复';
+    $('imgActions').querySelector('[onclick="downloadResult()"]').style.display='none';
+    $('compare').classList.add('active');setFlow(4);
+    $('compare').scrollIntoView({behavior:'smooth',block:'center'});
+    toast('源头解析成功，已取回无水印原图');
+  }catch(err){
+    console.warn('源头解析失败',err);
+    toast('源头解析失败：'+(err.message||'解析服务不可用'));
+  }finally{
+    btn.disabled=false;btn.textContent='解析原图';
+  }
+}
+
+/* ============================================================
+   PDF 多页批量：走 /api/v2/batch/pdf，返回合成 PDF 或逐页 ZIP
+   ============================================================ */
+async function handlePdf(file){
+  await checkServer();
+  if(!B.serverOnline){toast('PDF 多页处理需后端服务运行');return}
+  if(!$('authCheck').checked){toast('请先勾选“我确认对此内容拥有处理权”');return}
+  B.pdfMode=true;B.file=file;
+  $('fileInfo').textContent=`${file.name} · PDF 多页`;
+  dz.style.display='none';$('editor').classList.remove('active');
+  $('imgActions').style.display='none';$('pdfResult').style.display='block';
+  $('compareBox').style.display='none';
+  $('pdfStat').textContent='正在逐页渲染并修复…';$('pdfErr').textContent='';
+  $('resultMeta').innerHTML='';setFlow(3);
+  $('compare').classList.add('active');
+  $('compare').scrollIntoView({behavior:'smooth',block:'center'});
+  try{
+    const fd=new FormData();
+    fd.append('file',file);
+    fd.append('rects','');                       // 逐页自动定位右下浅灰水印
+    fd.append('framework',B.framework==='prompt'?'faint_white':B.framework);
+    fd.append('strength',String(B.strength));
+    fd.append('enhance',String(B.enhance));
+    fd.append('face',String(B.face));
+    fd.append('authorized','true');
+    fd.append('prefer_engine','auto');
+    fd.append('dpi','150');
+    fd.append('format','zip');                   // ZIP 便于下载；PDF 用另一函数再取
+    fd.append('strict_box','true');
+    const resp=await fetch(`${CONFIG.apiBase}/api/v2/batch/pdf`,{method:'POST',body:fd});
+    if(!resp.ok){let msg='';try{msg=(await resp.json()).error||''}catch{}throw new Error(msg||`HTTP ${resp.status}`)}
+    const blob=await resp.blob();
+    B_PDF={zip:blob,pdf:null,pages:resp.headers.get('X-Pdf-Pages')||'?',
+           ok:resp.headers.get('X-Succeeded')||'?',failed:resp.headers.get('X-Failed')||'0',
+           errors:resp.headers.get('X-Pdf-Errors')||'[]',name:file.name};
+    $('pdfStat').innerHTML=`<b>共 ${B_PDF.pages} 页</b> · 成功 ${B_PDF.ok} 页 · 失败 ${B_PDF.failed} 页 · 框架 ${escFramework(fd)}`;
+    try{
+      const errs=JSON.parse(B_PDF.errors);
+      if(Array.isArray(errs)&&errs.length)$('pdfErr').textContent='失败页：'+errs.map(e=>`第${e.page}页 ${e.error&&e.error.message||''}`).join('；');
+    }catch{}
+    setFlow(4);toast(`PDF 处理完成 · ${B_PDF.ok}/${B_PDF.pages} 页`);
+  }catch(err){
+    console.warn('PDF 处理失败',err);
+    $('pdfStat').textContent='PDF 处理失败';
+    $('pdfErr').textContent=err.message||'请检查后端服务与 PDF 文件';
+    toast('PDF 处理失败：'+(err.message||''));
+  }
+}
+function escFramework(fd){const v=fd.get('framework');return (FRAMEWORKS[v]||{}).label||v||'默认'}
+function downloadPdf(){
+  // 再请求一次 format=pdf 拿合成 PDF（与 ZIP 同参数，保证同批修复结果）
+  if(!B_PDF){toast('请先处理 PDF');return}
+  toast('正在生成 PDF，请稍候…');
+  const fd=new FormData();
+  fd.append('file',B.file);
+  fd.append('rects','');
+  fd.append('framework',B.framework==='prompt'?'faint_white':B.framework);
+  fd.append('strength',String(B.strength));
+  fd.append('enhance',String(B.enhance));
+  fd.append('face',String(B.face));
+  fd.append('authorized','true');
+  fd.append('prefer_engine','auto');
+  fd.append('dpi','150');
+  fd.append('format','pdf');
+  fd.append('strict_box','true');
+  fetch(`${CONFIG.apiBase}/api/v2/batch/pdf`,{method:'POST',body:fd})
+    .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.blob()})
+    .then(blob=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+      a.download=B_PDF.name.replace(/\.pdf$/i,'')+'_去水印.pdf';a.click();toast('PDF 已导出')})
+    .catch(e=>toast('PDF 导出失败：'+e.message));
+}
+function downloadPdfZip(){
+  if(!B_PDF||!B_PDF.zip){toast('请先处理 PDF');return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(B_PDF.zip);
+  a.download=B_PDF.name.replace(/\.pdf$/i,'')+'_逐页PNG.zip';a.click();toast('逐页 PNG 已导出');
+}
+
 function showResult(url,meta){
   S.resultData=url;
   $('imgAfter').src=url;
@@ -1419,13 +1595,22 @@ function downloadResult(){
   const a=document.createElement('a');a.href=S.resultData;a.download='净像_修复结果.png';a.click();
   toast('已导出修复结果');
 }
-function nextImage(){$('fileInput').value='';$('fileInput').click();}
+function nextImage(){
+  // PDF / 源头解析模式：回到上传区（那里有链接框），而不是直接开文件选择
+  if(B.pdfMode||B_SOURCE_URL){resetAll();return}
+  $('fileInput').value='';$('fileInput').click();
+}
 function resetAll(){
   S.rects=[];S.resultData=null;
   lineState.shapes=[];lineState.pts=[];lineState.active=false;lineState.sel=null;lineState.act=null;
-  B.detection=null;B.lastResult=null;B.file=null;
+  B.detection=null;B.lastResult=null;B.file=null;B.pdfMode=false;
+  B_SOURCE_URL=null;B_PDF=null;
   $('editor').classList.remove('active');$('compare').classList.remove('active');
   dz.style.display='flex';$('fileInput').value='';$('fileInfo').textContent='尚未选择文件';
+  // 恢复图片模式 UI（从 PDF / 源头解析切回）
+  $('imgActions').style.display='flex';$('pdfResult').style.display='none';
+  $('compareBox').style.display='block';$('handle').style.display='';
+  const dr=$('imgActions').querySelector('[onclick="downloadResult()"]');if(dr)dr.style.display='';
   clearDetect();$('resultMeta').innerHTML='';
   setFlow(1);checkReady();window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -1434,7 +1619,11 @@ function toast(msg){
   const t=$('toast');t.textContent=msg;t.classList.add('show');
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600);
 }
-window.addEventListener('DOMContentLoaded',checkServer);
+window.addEventListener('DOMContentLoaded',()=>{
+  checkServer();
+  const btn=$('btnParseSource');if(btn)btn.onclick=parseSourceFromUrl;
+  const su=$('sourceUrl');if(su)su.addEventListener('keydown',e=>{if(e.key==='Enter')parseSourceFromUrl()});
+});
 
 </script>
 </body>
