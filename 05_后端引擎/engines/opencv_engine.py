@@ -233,7 +233,8 @@ class OpenCVEngine(BaseEngine):
 
     # ---------------- 浅色淡水印去除（framework=faint） ----------------
     @staticmethod
-    def _faint_watermark_remove(bgr: np.ndarray, rects: list[dict]) -> tuple[np.ndarray, dict]:
+    def _faint_watermark_remove(bgr: np.ndarray, rects: list[dict],
+                                refine: bool = False) -> tuple[np.ndarray, dict]:
         """只重建浅灰带像素，完整保留深色笔画与纸面纹理。
 
         局部纸面基线（灰度/逐通道 21x21 邻域最亮值）→ 暗度差 d →
@@ -299,6 +300,29 @@ class OpenCVEngine(BaseEngine):
                 np.array_equal(result[strong & box], bgr[strong & box])),
             "residual_estimate": residual,
         }
+        # 第二轮精细修复（后端版 refine 档）：对第一轮仍偏灰的残影像素再修一次。
+        # GitHub 实践"两轮修复"：第一轮全覆盖，第二轮针对残留。深墨笔画仍硬保护，
+        # 框外绝不动。只在 refine=True 时启用，默认行为不变。
+        if refine and residual > 0:
+            r2 = result.astype(np.float32)
+            g2 = cv2.cvtColor(result, cv2.COLOR_BGR2GRAY).astype(np.float32)
+            bg2 = cv2.dilate(g2, k)
+            d2 = bg2 - g2
+            # 残留判据：处理后在框内仍比纸面暗 ≥8，且非深墨笔画
+            remain = (d2 >= 8) & (g2 >= 150) & (~strong) & box
+            if remain.any():
+                bg2_ch = [cv2.dilate(result[:, :, c], k) for c in range(3)]
+                for c in range(3):
+                    ch = r2[:, :, c].copy()
+                    ch[remain] = bg2_ch[c][remain].astype(np.float32)
+                    r2[:, :, c] = ch
+                result2 = np.clip(np.rint(r2), 0, 255).astype(bgr.dtype)
+                g3 = cv2.cvtColor(result2, cv2.COLOR_BGR2GRAY).astype(np.float32)
+                residual2 = int(((255.0 - g3 >= 10) & (~strong) & box).sum())
+                info["refine_applied"] = True
+                info["refine_removed"] = residual - residual2
+                info["residual_estimate"] = residual2
+                result = result2
         return result, info
 
     # ---------------- 白纸浅灰水印强去除（framework=faint_white） ----------------
@@ -329,7 +353,11 @@ class OpenCVEngine(BaseEngine):
         # 局部纸面基线：21x21 邻域最亮值（各通道独立，避免彩色纸面偏色）
         k = cv2.getStructuringElement(cv2.MORPH_RECT, (21, 21))
         bg_ch = [cv2.dilate(bgr[:, :, c], k) for c in range(3)]
-        mask = box & (gray >= K)
+        # d 约束：像素必须比局部纸面基线暗 2~60 才拉白；
+        # 避免把白衣物高光/瓷砖/天空（d≈0，gray>=K 但本就是纸面）误推白破坏层次。
+        bg_gray = cv2.dilate(gray, k)
+        d = bg_gray.astype(np.int16) - gray.astype(np.int16)
+        mask = box & (gray >= K) & (d >= 2) & (d <= 60)
         out = bgr.copy()
         for c in range(3):
             ch = out[:, :, c].astype(np.float32)
@@ -554,7 +582,8 @@ class OpenCVEngine(BaseEngine):
             result_bgr, faint_info = self._faint_white_remove(bgr, rects)
             used_flag = cv2.INPAINT_TELEA
         elif actual_method == "faint":
-            result_bgr, faint_info = self._faint_watermark_remove(bgr, rects)
+            result_bgr, faint_info = self._faint_watermark_remove(
+                bgr, rects, refine=bool(kwargs.get("refine", False)))
             used_flag = cv2.INPAINT_TELEA
         elif actual_method == "text":
             result_bgr = self._text_watermark_remove(bgr, rects)

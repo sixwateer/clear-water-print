@@ -2523,9 +2523,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       var g = local.rawG[i], d = bgG[i] - g;
       if (g < STROKE) { info.strokePixels++; continue; }
       if (whiteMode) {
-        // faint_white：二值拉白，gray>=WHITE_K 全量拉回纸面（含 d 很大的极淡水印），
-        // gray<WHITE_K 的笔画/抗锯齿逐字节不动。解决 taper 在 d∈[35,55] 的残留。
-        if (g >= WHITE_K) alpha[i] = 1;
+        // faint_white：gray>=WHITE_K 且 d∈[2,60] 才拉白。
+        // 加 d 下界避免把白衣物高光/瓷砖/天空（比局部基线还亮或齐平，d≈0）误推白；
+        // 加 d 上界避免把异常深色块当水印。深墨笔画(g<150)前面已硬保护。
+        if (g >= WHITE_K && d >= 2 && d <= 60) alpha[i] = 1;
         continue;
       }
       if (d < D_LO || d > HARD_STOP) continue;

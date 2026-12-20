@@ -476,8 +476,8 @@ function faintWatermarkRemove(imageData, rects, mode) {
     if (gray[i] < 150) continue; // 硬保护真实笔画核心
     let a;
     if (whiteMode) {
-      // faint_white：gray>=210 全量拉回纸面（照片浅灰水印最优，纹理零损伤）
-      a = gray[i] >= WHITE_K ? 1 : 0;
+      // faint_white：gray>=210 且 d∈[2,60] 才拉白，避免把白衣物高光(d≈0)误改
+      a = (gray[i] >= WHITE_K && d >= 2 && d <= 60) ? 1 : 0;
     } else {
       if (d < dLo || d > hardStop) continue;
       const base = Math.min(1, (d - dLo) / div);

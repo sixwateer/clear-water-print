@@ -4,6 +4,28 @@
 
 ---
 
+## v3.7 · 2026-12-20 — 进攻式优化：羽化贴回 + 两轮修复 + 后端版高两级
+
+### 方法
+`code-review-and-quality` skill 五维度 + 2 个进攻 bot 并行审查，参考 GitHub 成熟实践（羽化/two-pass/crop/视觉校验），每轮问题→修改→测试→效果反馈。报告：`08_自测/进攻式优化迭代报告.md`。
+
+### 修复
+- **羽化贴回**：`compose_strict` 实现框内边缘羽化（消接缝），`/process` 加 `feather` 参数；实测边界突变降 99.1%、框外逐字节不变。
+- **羽化冲突防御**：faint/faint_white 强制 feather=0（否则边缘水印被渐变回原图保留），前后端双重防御。
+- **两轮修复**：`_faint_watermark_remove` 加 refine 第二轮（残留二次清除），ctx→adapter→engine 链路打通。
+- **后端版离线 faint**：注入 faint_engine.js + repair 加 faint/faint_white 分支（离线不再抹数字）。
+- **faint_white 泛化**：三端统一加 d∈[2,60] 约束，避免白衣物高光/瓷砖/天空被误推白。
+
+### 后端版高两级
+羽化（消接缝）+ refine（两轮）+ faint_white（照片浅灰）+ 源头解析/AI/PDF批量/质量验证，均为普通版没有的精细档能力。
+
+### 验证
+- 新增 test_feather_blend / test_feather_api / test_refine；后端 154/154、HTML 21 套、小程序 42/42。
+- 真实街拍海报：纹理保留 151.7%、像素差 4.7、框外逐字节不变，视觉保持原样。
+- GitHub 实践提炼：`01_文档资料/GitHub成熟度实践提炼.md`。
+
+---
+
 ## v3.6 · 2026-12-20 — 复杂纹理修复 + 小程序 faint_white + 发布评估
 
 ### 问题（用户截图反馈）

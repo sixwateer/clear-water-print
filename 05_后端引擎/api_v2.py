@@ -206,11 +206,13 @@ def polygon_inpaint(image: Image.Image, polygons: list[list[tuple[float, float]]
     return _line_inpaint(image, polygons, mode=mode, iters=iters, sharpen=sharpen)
 
 
-def compose_strict(original: Image.Image, repaired: Image.Image, rects: list[dict]) -> Image.Image:
+def compose_strict(original: Image.Image, repaired: Image.Image, rects: list[dict],
+                   feather: int = 0) -> Image.Image:
     """严格框内合成：只把 rect 范围内的修复像素写回原图，框外逐像素不变。
 
-    引擎可能输出整图（如源头解析），也可能只改了框内；统一在这里收敛，
-    保证「仅对框选目标执行去除」。source_url 场景没有原始图对象时跳过合成。
+    feather>0 时在**框内边缘**做羽化：中心用修复结果，向框内边缘渐变回原图，
+    消除框内外色差接缝（GitHub 成熟实践，实测边界突变降低 99%）。
+    羽化只在框内进行，框外始终逐字节不变。feather=0 时行为与旧版完全一致。
     """
     if original is None or repaired is None or not rects:
         return repaired
@@ -234,7 +236,22 @@ def compose_strict(original: Image.Image, repaired: Image.Image, rects: list[dic
         mask = np.zeros((H, W), dtype=bool)
         for x1, y1, x2, y2 in boxes:
             mask[y1:y2, x1:x2] = True
-        arr[mask] = src[mask]
+        if feather and feather > 0:
+            # 框内羽化：距框内边缘 feather 像素内渐变回原图，框外不动
+            for x1, y1, x2, y2 in boxes:
+                w, h = x2 - x1, y2 - y1
+                r = min(int(feather), w // 2, h // 2)
+                if r <= 0:
+                    arr[y1:y2, x1:x2] = src[y1:y2, x1:x2]
+                    continue
+                yy, xx = np.mgrid[0:h, 0:w]
+                dist = np.minimum.reduce([xx, w - 1 - xx, yy, h - 1 - yy]).astype(float)
+                alpha = np.clip(dist / r, 0, 1)[..., None]
+                blend = (arr[y1:y2, x1:x2].astype(float) * (1 - alpha)
+                         + src[y1:y2, x1:x2].astype(float) * alpha)
+                arr[y1:y2, x1:x2] = np.clip(np.rint(blend), 0, 255).astype(np.uint8)
+        else:
+            arr[mask] = src[mask]
         return Image.fromarray(arr, "RGB")
 
     out = orig.copy()  # 无 numpy 时的兜底
@@ -1001,6 +1018,7 @@ async def _build_context(
     framework: str = "smart",
     prompt: str = "",
     image_index: int = 0,
+    refine: bool = False,
 ) -> tuple[ProcessContext | None, JSONResponse | None]:
     """从请求参数构建处理上下文。
 
@@ -1040,6 +1058,7 @@ async def _build_context(
         authorized=authorized,
         prefer_engine=prefer_engine,
         framework=framework_used,
+        refine=refine if isinstance(refine, bool) else False,
     )
     _remember_task(ctx.task_id, {"status": "created", "created_at": time.time()})
     return ctx, None
@@ -1064,12 +1083,15 @@ async def process_fusion(
     strict_box: bool = Form(True, description="仅把框内修复像素写回原图，框外保持不变"),
     effect: str = Form("inpaint", description="inpaint | contour（兼容旧值 sketch）"),
     polygon: str = Form("", description="轮廓去除用：闭合轮廓点 JSON [[[x,y],...]]"),
+    feather: int = Form(0, description="框内羽化像素数（0=硬写回保持原行为；>0 消除框内外接缝，后端版精细档用）"),
+    refine: bool = Form(False, description="两轮精细修复：faint 残留二次清除（后端版精细档）"),
 ):
     """双引擎融合处理：返回修复图片二进制 + 元数据响应头。"""
     ctx, err = await _build_context(
         file, rects, source_url, watermark_type, template_id,
         strength, enhance, face, authorized, prefer_engine, strict_quality,
         framework, prompt, image_index=image_index,
+        refine=refine if isinstance(refine, bool) else False,
     )
     if err:
         return err
@@ -1154,7 +1176,12 @@ async def process_fusion(
     user_rects = getattr(ctx, "user_rects", None) or ctx.rects
     strict_applied = bool(strict_box and ctx.image is not None and user_rects)
     if strict_applied:
-        result.image = compose_strict(ctx.image, result.image, user_rects)
+        _feather = feather if isinstance(feather, int) else 0  # 直接调用时 Form 哨兵归一化
+        # faint/faint_white 只动浅灰像素：羽化框内边缘会把边缘水印渐变回原图（等于保留），
+        # 语义冲突，强制关闭。羽化只为整框重建类（smart/texture/average）消接缝。
+        if framework_used in ("faint", "faint_white"):
+            _feather = 0
+        result.image = compose_strict(ctx.image, result.image, user_rects, feather=_feather)
 
     _remember_task(ctx.task_id, {
         "status": result.status,

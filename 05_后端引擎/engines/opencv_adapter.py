@@ -32,6 +32,7 @@ class OpenCVFusionEngine(FusionEngine):
             enhance=ctx.enhance,
             face=ctx.face,
             framework=getattr(ctx, "framework", None),
+            refine=getattr(ctx, "refine", False),
         )
         return EngineOutcome(
             image=result.image,
