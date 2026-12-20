@@ -53,8 +53,8 @@ function grayOf(r, g, b) { return (r * 4899 + g * 9617 + b * 1868 + 8192) >> 14;
   }));
   ok('faint 引擎注入且与后端同口径（21×21 / d∈[3,55] / gray<150 / taper35~55）',
     env.cfg.radius === 10 && env.cfg.dLo === 3 && env.cfg.dHi === 55 &&
-    env.cfg.strokeThreshold === 150 && env.cfg.softFrom === 35 &&
-    env.cfg.alphaDivisor === 8 && env.sameEngine, JSON.stringify(env.cfg));
+    env.cfg.strokeThreshold === 150 && env.cfg.softFrom === 55 &&
+    env.cfg.alphaDivisor === 3 && env.sameEngine, JSON.stringify(env.cfg));
   ok('修复方式下拉新增 faint 选项 + 批量场景提示 + 文案',
     env.option && env.hint && /逐像素/.test(env.desc));
 

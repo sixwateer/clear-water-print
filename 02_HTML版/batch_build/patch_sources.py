@@ -242,7 +242,8 @@ def patch_faint(html: str) -> str:
         html,
         "  modeDesc: {\n",
         "  modeDesc: {\n"
-        "    faint:  '浅灰淡水印专用：只提亮浅灰带，深色手写数字/下标逐像素保留；适合小红书等平台浅灰角标。',\n",
+        "    faint:  '浅灰淡水印专用：只提亮浅灰带，深色手写数字/下标逐像素保留；适合小红书等平台浅灰角标。',\n"
+        "    faint_white:  '白纸浅灰强去除：把 gray≥210 的浅灰水印整体拉回纸面纯白，深墨数字/笔画零损伤；仅用于纯白背景。若「浅灰淡水印」尚有淡影，选此项。',\n",
         'CONFIG.modeDesc faint 文案',
     )
 
@@ -251,7 +252,8 @@ def patch_faint(html: str) -> str:
         html,
         '          <option value="smart">智能修复（推荐）· 适合纯色/渐变背景</option>',
         '          <option value="smart">智能修复（推荐）· 适合纯色/渐变背景</option>\n'
-        '          <option value="faint">浅灰淡水印（保数字）· 适合手写笔记 / 平台浅灰角标</option>',
+        '          <option value="faint">浅灰淡水印（保数字）· 适合手写笔记 / 平台浅灰角标</option>\n'
+        '          <option value="faint_white">白纸浅灰强去除 · 淡影去不净时用（保深墨笔画）</option>',
         '修复方式下拉 faint 选项',
     )
 
@@ -263,5 +265,24 @@ def patch_faint(html: str) -> str:
         '        <div class="faint-batch-tip" id="faintBatchTip">批量去浅灰角标请选「浅灰淡水印（保数字）」：'
         '只提亮浅灰带，深色数字与下标逐像素不动；「智能修复」会整框重建，可能抹掉公式里的数字。</div>',
         '批量 faint 场景提示',
+    )
+
+    # 4) 单图 repair()：faint/faint_white 分支（此前单图选 faint 会静默走 smartFill 抹数字）。
+    #    在 const touched=[] 之前插入：把框列表交给 faint 引擎一次性处理，写回画布后 return。
+    html = replace_once(
+        html,
+        '  const touched=[];   // 记录实际修复区（含外扩），锐化只作用于这些区域，保证框外像素不变',
+        '  // faint / faint_white：与批量同口径，只动浅灰带，深墨笔画逐字节保留\n'
+        '  if((S.mode===\'faint\'||S.mode===\'faint_white\') && window.__JX_FAINT__ && S.rects.length){\n'
+        '    var fe=window.__JX_FAINT__;\n'
+        '    var rectsPx=S.rects.map(function(r){return{x:Math.round(r.x/S.scale),y:Math.round(r.y/S.scale),\n'
+        '      w:Math.round(r.w/S.scale),h:Math.round(r.h/S.scale)}});\n'
+        '    fe.applyToImageData(imgData,rectsPx,S.mode===\'faint_white\'?\'white\':undefined);\n'
+        '    cx.putImageData(imgData,0,0);\n'
+        '    // faint 模式专为浅灰水印设计，只处理矩形框；线条轮廓请用智能修复模式。\n'
+        '    return c;\n'
+        '  }\n'
+        '  const touched=[];   // 记录实际修复区（含外扩），锐化只作用于这些区域，保证框外像素不变',
+        '单图 repair faint 分支',
     )
     return html

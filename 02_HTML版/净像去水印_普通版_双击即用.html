@@ -406,6 +406,7 @@ body.mode-batch #btnProcess{display:none}
         <select class="select" id="mode">
           <option value="smart">智能修复（推荐）· 适合纯色/渐变背景</option>
           <option value="faint">浅灰淡水印（保数字）· 适合手写笔记 / 平台浅灰角标</option>
+          <option value="faint_white">白纸浅灰强去除 · 淡影去不净时用（保深墨笔画）</option>
           <option value="lama">AI 修复（LaMa）· 深度学习 · 需联网下载模型</option>
           <option value="average">快速填充 · 适合小面积水印</option>
           <option value="texture">纹理平移 · 适合重复纹理背景</option>
@@ -534,6 +535,7 @@ const CONFIG = {
   strengthLabel: { 1: '快速', 2: '标准', 3: '精细' },
   modeDesc: {
     faint:  '浅灰淡水印专用：只提亮浅灰带，深色手写数字/下标逐像素保留；适合小红书等平台浅灰角标。',
+    faint_white:  '白纸浅灰强去除：把 gray≥210 的浅灰水印整体拉回纸面纯白，深墨数字/笔画零损伤；仅用于纯白背景。若「浅灰淡水印」尚有淡影，选此项。',
     lama:   '用 LaMa 深度学习模型重建背景，适合复杂纹理/照片水印；首次使用需联网下载模型（约 62~107MB）。',
     smart:   '像“补齐拼图”一样，根据水印四周的颜色向内推算，最适合纯色、渐变或柔和背景。',
     average: '直接取边缘颜色平铺填充，速度最快，适合面积很小、背景单一的水印；纯色浅底上的角标、细字标识用它最干净。',
@@ -961,6 +963,16 @@ function repair(){
   const imgData=cx.getImageData(0,0,c.width,c.height);
   const data=imgData.data,W=c.width,H=c.height;
 
+  // faint / faint_white：与批量同口径，只动浅灰带，深墨笔画逐字节保留
+  if((S.mode==='faint'||S.mode==='faint_white') && window.__JX_FAINT__ && S.rects.length){
+    var fe=window.__JX_FAINT__;
+    var rectsPx=S.rects.map(function(r){return{x:Math.round(r.x/S.scale),y:Math.round(r.y/S.scale),
+      w:Math.round(r.w/S.scale),h:Math.round(r.h/S.scale)}});
+    fe.applyToImageData(imgData,rectsPx,S.mode==='faint_white'?'white':undefined);
+    cx.putImageData(imgData,0,0);
+    // faint 模式专为浅灰水印设计，只处理矩形框；线条轮廓请用智能修复模式。
+    return c;
+  }
   const touched=[];   // 记录实际修复区（含外扩），锐化只作用于这些区域，保证框外像素不变
   S.rects.forEach(r=>{
     // 画布坐标 -> 原图坐标
@@ -1656,17 +1668,34 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     _idbPromise.catch(function () { _idbPromise = null; });
     return _idbPromise;
   }
+  function cacheDelete(url) {
+    try { delete MEMCACHE[url]; } catch (e) {}
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction('models', 'readwrite');
+          tx.objectStore('models').delete(url);
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { resolve(); };
+          tx.onabort = function () { resolve(); };
+        } catch (e) { resolve(); }
+      });
+    }).catch(function () {});
+  }
   function cacheGet(url) {
     return idbOpen().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction('models', 'readonly');
         var req = tx.objectStore('models').get(url);
-        req.onsuccess = function () { var rec = req.result; resolve(rec && rec.bytes ? rec.bytes : null); };
+        req.onsuccess = function () { resolve(req.result || null); };
         req.onerror = function () { reject(req.error); };
       });
-    }).catch(function () { return MEMCACHE[url] || null; });
+    }).catch(function () {
+      return MEMCACHE[url] ? { bytes: MEMCACHE[url], sha256: '' } : null;
+    });
   }
   function cachePut(url, bytes, sha) {
+    MEMCACHE[url] = bytes;
     return idbOpen().then(function (db) {
       return new Promise(function (resolve, reject) {
         try {
@@ -1677,7 +1706,21 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           tx.onabort = function () { reject(tx.error || new Error('idb-put-aborted')); };
         } catch (e) { reject(e); }
       });
-    }).catch(function () { MEMCACHE[url] = bytes; });
+    }).catch(function () {});
+  }
+  // 缓存自校验：命中时按预期大小容差 + 存储的 sha256 双重检查，
+  // 任一不符即删除坏缓存并返回 null，让上层重新下载（修复"截断下载永久缓存"）。
+  function cacheValid(rec, variant) {
+    if (!rec || !rec.bytes) return Promise.resolve(false);
+    var expect = variant.sizeBytes || 0;
+    // R2：大小容差 12%（真实模型 62/107MB，截断响应通常明显偏小）
+    if (expect && Math.abs(rec.bytes.byteLength - expect) / expect > 0.12) {
+      return Promise.resolve(false);
+    }
+    if (!rec.sha256) return Promise.resolve(true);  // 旧缓存无 sha：至少大小合格就放行
+    return sha256Hex(rec.bytes).then(function (hex) {
+      return !!hex && hex === rec.sha256;
+    }, function () { return true; });
   }
 
   /* ---------------- 模型下载（带进度） ---------------- */
@@ -1688,13 +1731,23 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
   function finalizeModel(buf, variant) {
     if (!buf || buf.byteLength < MIN_MODEL_BYTES) return Promise.reject(new Error('模型文件异常（过小）'));
+    // R2：按预期大小容差校验，拦截截断响应（仅 >1MB 的截断会污染缓存）
+    var expect = variant.sizeBytes || 0;
+    if (expect && Math.abs(buf.byteLength - expect) / expect > 0.12) {
+      return Promise.reject(new Error('模型文件不完整（下载被截断，请重试）'));
+    }
     return sha256Hex(buf).then(function (hex) {
       return cachePut(variant.url, buf, hex).then(function () { return buf; }, function () { return buf; });
     }, function () { return buf; });
   }
-  function downloadModel(variant, onProgress) {
+  var DOWNLOAD_TIMEOUT_MS = 120000;  // 单Attempt 2 分钟超时
+  var DOWNLOAD_RETRIES = 2;          // 最多重试 2 次（弱网抖动一次不至于整体失败）
+  function downloadModel(variant, onProgress, attempt) {
+    attempt = attempt || 0;
     var url = variant.url;
-    return fetch(url, { mode: 'cors', cache: 'no-store' }).then(function (resp) {
+    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, DOWNLOAD_TIMEOUT_MS) : null;
+    return fetch(url, { mode: 'cors', cache: 'no-store', signal: controller ? controller.signal : undefined }).then(function (resp) {
       if (!resp.ok) throw new Error('模型下载失败：HTTP ' + resp.status);
       var total = parseInt((resp.headers && resp.headers.get('content-length')) || '', 10) || variant.sizeBytes || 0;
       if (!resp.body || typeof resp.body.getReader !== 'function') {
@@ -1718,15 +1771,32 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         });
       }
       return pump();
+    }).then(function (buf) {
+      if (timer) clearTimeout(timer);
+      return buf;
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      // R4：网络抖动/超时时重试（指数退避），而不是让整个 AI 修复直接回退
+      if (attempt < DOWNLOAD_RETRIES) {
+        onProgress && onProgress({ stage: 'model', phase: 'retry', attempt: attempt + 1, url: url });
+        var delay = 500 * (attempt + 1);
+        return new Promise(function (res) { setTimeout(res, delay); })
+          .then(function () { return downloadModel(variant, onProgress, attempt + 1); });
+      }
+      throw err;
     });
   }
   function fetchModelBytes(variant, onProgress) {
-    return cacheGet(variant.url).then(function (cached) {
-      if (cached && cached.byteLength >= MIN_MODEL_BYTES) {
-        onProgress && onProgress({ stage: 'model', phase: 'cache', pct: 1, url: variant.url });
-        return cached;
-      }
-      return downloadModel(variant, onProgress);
+    return cacheGet(variant.url).then(function (rec) {
+      return cacheValid(rec, variant).then(function (ok) {
+        if (ok) {
+          onProgress && onProgress({ stage: 'model', phase: 'cache', pct: 1, url: variant.url });
+          return rec.bytes;
+        }
+        // 缓存损坏：删除后重新下载（R3 恢复路径）
+        if (rec) return cacheDelete(variant.url).then(function () { return downloadModel(variant, onProgress); });
+        return downloadModel(variant, onProgress);
+      });
     });
   }
 
@@ -2118,6 +2188,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
   };
 
+  // 测试钩子：暴露缓存校验逻辑（验证 R1/R2 损坏缓存拦截）
+  engine._testCacheValid = cacheValid;
+  engine._testVariants = VARIANTS;
+  // R3：手动清除缓存入口（损坏缓存无法自救时，页面可调用 engine.clearModelCache()）
+  engine.clearModelCache = function () {
+    return cacheDelete(VARIANTS.int8.url).then(function () {
+      return cacheDelete(VARIANTS.fp16.url);
+    });
+  };
+
   registry.register(engine);
   window.__JX_HQ__ = engine;
 
@@ -2246,9 +2326,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   if (window.__JX_FAINT__) return;
 
   var RADIUS = 10;          // 21×21 结构元
-  var D_LO = 3, DIV = 8;    // base = clip((d-3)/8, 0, 1)
-  var SOFT_FROM = 35, HARD_STOP = 55;
+  var D_LO = 3, DIV = 3;    // base = clip((d-3)/3, 0, 1)：d≥6 即全量拉白，消除低暗度残影
+  // SOFT_FROM 提到 HARD_STOP：faint 对整段浅灰带 d∈[3,55] 完全拉白，
+  // 去掉原 taper 在 d∈[35,55] 的"淡化但看不见"残影（用户反馈"淡了还看得见"）。
+  var SOFT_FROM = 55, HARD_STOP = 55;
   var STROKE = 150;         // gray < 150 硬保护
+  var WHITE_K = 210;        // faint_white 二值阈值：gray>=210 视为浅灰水印/纸面，硬拉白
 
   var CFG = Object.freeze({
     radius: RADIUS, dLo: D_LO, dHi: HARD_STOP, strokeThreshold: STROKE,
@@ -2396,10 +2479,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     };
   }
 
-  /* 纯像素级修复：只改浅灰带，深色笔画与框外逐字节不动 */
-  function applyToImageData(imgData, rects) {
+  /* 纯像素级修复：只改浅灰带，深色笔画与框外逐字节不动。
+     mode='white' 时走 faint_white 二值口径（gray>=WHITE_K 全拉白），
+     与后端 _faint_white_remove 一致——解决 faint 软混合 taper 残留"淡了但看得见"。
+     默认（不传 mode）保持原 faint 软混合行为不变。 */
+  function applyToImageData(imgData, rects, mode) {
     stats.calls++;
     stats.configs.push(CFG);
+    var whiteMode = (mode === 'white');
     var info = {
       maskedPixels: 0, strokePixels: 0, bgLevel: 255,
       darknessRange: [D_LO, HARD_STOP], taper: { softFrom: SOFT_FROM, hardStop: HARD_STOP },
@@ -2435,6 +2522,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       boxN++; bgSum += bgG[i];
       var g = local.rawG[i], d = bgG[i] - g;
       if (g < STROKE) { info.strokePixels++; continue; }
+      if (whiteMode) {
+        // faint_white：二值拉白，gray>=WHITE_K 全量拉回纸面（含 d 很大的极淡水印），
+        // gray<WHITE_K 的笔画/抗锯齿逐字节不动。解决 taper 在 d∈[35,55] 的残留。
+        if (g >= WHITE_K) alpha[i] = 1;
+        continue;
+      }
       if (d < D_LO || d > HARD_STOP) continue;
       var base = clamp((d - D_LO) / DIV, 0, 1);
       var taper = d <= SOFT_FROM ? 1 : clamp((HARD_STOP - d) / (HARD_STOP - SOFT_FROM), 0, 1);
@@ -2846,7 +2939,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     // faint：浅灰淡水印专用（与后端 _faint_watermark_remove 同口径）。
     // 只重建 d∈[3,55] 的浅灰带；gray<150 的深色数字/下标 alpha=0 逐字节保留。
-    if (S.mode === 'faint') {
+    if (S.mode === 'faint' || S.mode === 'faint_white') {
       var fe = window.__JX_FAINT__;
       if (!fe || typeof fe.applyToImageData !== 'function') {
         // 构建异常时宁可失败，也绝不回退到会整框重建、抹掉数字的 smartFill
@@ -2857,7 +2950,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       var cxF = cF.getContext('2d', { willReadFrequently: true });
       cxF.drawImage(canvas, 0, 0);
       var imgF = cxF.getImageData(0, 0, cF.width, cF.height);
-      fe.applyToImageData(imgF, rectsPx);
+      fe.applyToImageData(imgF, rectsPx, S.mode === 'faint_white' ? 'white' : undefined);
       cxF.putImageData(imgF, 0, 0);
       // 刻意跳过 sharpen：它会遍历整框像素，破坏深色数字的逐字节保真。
       if (window.__JX_FLOW__ && window.__JX_FLOW__.stampIcon) {

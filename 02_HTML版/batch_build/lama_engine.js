@@ -113,17 +113,34 @@
     _idbPromise.catch(function () { _idbPromise = null; });
     return _idbPromise;
   }
+  function cacheDelete(url) {
+    try { delete MEMCACHE[url]; } catch (e) {}
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction('models', 'readwrite');
+          tx.objectStore('models').delete(url);
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { resolve(); };
+          tx.onabort = function () { resolve(); };
+        } catch (e) { resolve(); }
+      });
+    }).catch(function () {});
+  }
   function cacheGet(url) {
     return idbOpen().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction('models', 'readonly');
         var req = tx.objectStore('models').get(url);
-        req.onsuccess = function () { var rec = req.result; resolve(rec && rec.bytes ? rec.bytes : null); };
+        req.onsuccess = function () { resolve(req.result || null); };
         req.onerror = function () { reject(req.error); };
       });
-    }).catch(function () { return MEMCACHE[url] || null; });
+    }).catch(function () {
+      return MEMCACHE[url] ? { bytes: MEMCACHE[url], sha256: '' } : null;
+    });
   }
   function cachePut(url, bytes, sha) {
+    MEMCACHE[url] = bytes;
     return idbOpen().then(function (db) {
       return new Promise(function (resolve, reject) {
         try {
@@ -134,7 +151,21 @@
           tx.onabort = function () { reject(tx.error || new Error('idb-put-aborted')); };
         } catch (e) { reject(e); }
       });
-    }).catch(function () { MEMCACHE[url] = bytes; });
+    }).catch(function () {});
+  }
+  // 缓存自校验：命中时按预期大小容差 + 存储的 sha256 双重检查，
+  // 任一不符即删除坏缓存并返回 null，让上层重新下载（修复"截断下载永久缓存"）。
+  function cacheValid(rec, variant) {
+    if (!rec || !rec.bytes) return Promise.resolve(false);
+    var expect = variant.sizeBytes || 0;
+    // R2：大小容差 12%（真实模型 62/107MB，截断响应通常明显偏小）
+    if (expect && Math.abs(rec.bytes.byteLength - expect) / expect > 0.12) {
+      return Promise.resolve(false);
+    }
+    if (!rec.sha256) return Promise.resolve(true);  // 旧缓存无 sha：至少大小合格就放行
+    return sha256Hex(rec.bytes).then(function (hex) {
+      return !!hex && hex === rec.sha256;
+    }, function () { return true; });
   }
 
   /* ---------------- 模型下载（带进度） ---------------- */
@@ -145,13 +176,23 @@
   }
   function finalizeModel(buf, variant) {
     if (!buf || buf.byteLength < MIN_MODEL_BYTES) return Promise.reject(new Error('模型文件异常（过小）'));
+    // R2：按预期大小容差校验，拦截截断响应（仅 >1MB 的截断会污染缓存）
+    var expect = variant.sizeBytes || 0;
+    if (expect && Math.abs(buf.byteLength - expect) / expect > 0.12) {
+      return Promise.reject(new Error('模型文件不完整（下载被截断，请重试）'));
+    }
     return sha256Hex(buf).then(function (hex) {
       return cachePut(variant.url, buf, hex).then(function () { return buf; }, function () { return buf; });
     }, function () { return buf; });
   }
-  function downloadModel(variant, onProgress) {
+  var DOWNLOAD_TIMEOUT_MS = 120000;  // 单Attempt 2 分钟超时
+  var DOWNLOAD_RETRIES = 2;          // 最多重试 2 次（弱网抖动一次不至于整体失败）
+  function downloadModel(variant, onProgress, attempt) {
+    attempt = attempt || 0;
     var url = variant.url;
-    return fetch(url, { mode: 'cors', cache: 'no-store' }).then(function (resp) {
+    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, DOWNLOAD_TIMEOUT_MS) : null;
+    return fetch(url, { mode: 'cors', cache: 'no-store', signal: controller ? controller.signal : undefined }).then(function (resp) {
       if (!resp.ok) throw new Error('模型下载失败：HTTP ' + resp.status);
       var total = parseInt((resp.headers && resp.headers.get('content-length')) || '', 10) || variant.sizeBytes || 0;
       if (!resp.body || typeof resp.body.getReader !== 'function') {
@@ -175,15 +216,32 @@
         });
       }
       return pump();
+    }).then(function (buf) {
+      if (timer) clearTimeout(timer);
+      return buf;
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      // R4：网络抖动/超时时重试（指数退避），而不是让整个 AI 修复直接回退
+      if (attempt < DOWNLOAD_RETRIES) {
+        onProgress && onProgress({ stage: 'model', phase: 'retry', attempt: attempt + 1, url: url });
+        var delay = 500 * (attempt + 1);
+        return new Promise(function (res) { setTimeout(res, delay); })
+          .then(function () { return downloadModel(variant, onProgress, attempt + 1); });
+      }
+      throw err;
     });
   }
   function fetchModelBytes(variant, onProgress) {
-    return cacheGet(variant.url).then(function (cached) {
-      if (cached && cached.byteLength >= MIN_MODEL_BYTES) {
-        onProgress && onProgress({ stage: 'model', phase: 'cache', pct: 1, url: variant.url });
-        return cached;
-      }
-      return downloadModel(variant, onProgress);
+    return cacheGet(variant.url).then(function (rec) {
+      return cacheValid(rec, variant).then(function (ok) {
+        if (ok) {
+          onProgress && onProgress({ stage: 'model', phase: 'cache', pct: 1, url: variant.url });
+          return rec.bytes;
+        }
+        // 缓存损坏：删除后重新下载（R3 恢复路径）
+        if (rec) return cacheDelete(variant.url).then(function () { return downloadModel(variant, onProgress); });
+        return downloadModel(variant, onProgress);
+      });
     });
   }
 
@@ -573,6 +631,16 @@
       writeBack(data, accR, accG, accB, accW, mask, W, H, rx0, ry0, roiW, roiH);
       return tiles;
     }
+  };
+
+  // 测试钩子：暴露缓存校验逻辑（验证 R1/R2 损坏缓存拦截）
+  engine._testCacheValid = cacheValid;
+  engine._testVariants = VARIANTS;
+  // R3：手动清除缓存入口（损坏缓存无法自救时，页面可调用 engine.clearModelCache()）
+  engine.clearModelCache = function () {
+    return cacheDelete(VARIANTS.int8.url).then(function () {
+      return cacheDelete(VARIANTS.fp16.url);
+    });
   };
 
   registry.register(engine);

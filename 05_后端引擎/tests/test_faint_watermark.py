@@ -119,7 +119,7 @@ class TestFaintRemoval(unittest.TestCase):
         self.assertEqual(r.meta["framework"], "faint")
         self.assertEqual(r.meta["actual_method"], "faint")
         self.assertEqual(r.meta["faint"]["darkness_range"], [3, 55])
-        self.assertEqual(r.meta["faint"]["taper"], {"soft_from": 35, "hard_stop": 55})
+        self.assertEqual(r.meta["faint"]["taper"], {"soft_from": 55, "hard_stop": 55})
         self.assertIn("faint_detection", r.meta)
         self.assertGreater(r.meta["faint"]["masked_pixels"], 0)
 

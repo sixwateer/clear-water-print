@@ -18,9 +18,12 @@
   if (window.__JX_FAINT__) return;
 
   var RADIUS = 10;          // 21×21 结构元
-  var D_LO = 3, DIV = 8;    // base = clip((d-3)/8, 0, 1)
-  var SOFT_FROM = 35, HARD_STOP = 55;
+  var D_LO = 3, DIV = 3;    // base = clip((d-3)/3, 0, 1)：d≥6 即全量拉白，消除低暗度残影
+  // SOFT_FROM 提到 HARD_STOP：faint 对整段浅灰带 d∈[3,55] 完全拉白，
+  // 去掉原 taper 在 d∈[35,55] 的"淡化但看不见"残影（用户反馈"淡了还看得见"）。
+  var SOFT_FROM = 55, HARD_STOP = 55;
   var STROKE = 150;         // gray < 150 硬保护
+  var WHITE_K = 210;        // faint_white 二值阈值：gray>=210 视为浅灰水印/纸面，硬拉白
 
   var CFG = Object.freeze({
     radius: RADIUS, dLo: D_LO, dHi: HARD_STOP, strokeThreshold: STROKE,
@@ -168,10 +171,14 @@
     };
   }
 
-  /* 纯像素级修复：只改浅灰带，深色笔画与框外逐字节不动 */
-  function applyToImageData(imgData, rects) {
+  /* 纯像素级修复：只改浅灰带，深色笔画与框外逐字节不动。
+     mode='white' 时走 faint_white 二值口径（gray>=WHITE_K 全拉白），
+     与后端 _faint_white_remove 一致——解决 faint 软混合 taper 残留"淡了但看得见"。
+     默认（不传 mode）保持原 faint 软混合行为不变。 */
+  function applyToImageData(imgData, rects, mode) {
     stats.calls++;
     stats.configs.push(CFG);
+    var whiteMode = (mode === 'white');
     var info = {
       maskedPixels: 0, strokePixels: 0, bgLevel: 255,
       darknessRange: [D_LO, HARD_STOP], taper: { softFrom: SOFT_FROM, hardStop: HARD_STOP },
@@ -207,6 +214,12 @@
       boxN++; bgSum += bgG[i];
       var g = local.rawG[i], d = bgG[i] - g;
       if (g < STROKE) { info.strokePixels++; continue; }
+      if (whiteMode) {
+        // faint_white：二值拉白，gray>=WHITE_K 全量拉回纸面（含 d 很大的极淡水印），
+        // gray<WHITE_K 的笔画/抗锯齿逐字节不动。解决 taper 在 d∈[35,55] 的残留。
+        if (g >= WHITE_K) alpha[i] = 1;
+        continue;
+      }
       if (d < D_LO || d > HARD_STOP) continue;
       var base = clamp((d - D_LO) / DIV, 0, 1);
       var taper = d <= SOFT_FROM ? 1 : clamp((HARD_STOP - d) / (HARD_STOP - SOFT_FROM), 0, 1);

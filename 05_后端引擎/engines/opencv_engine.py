@@ -241,7 +241,7 @@ class OpenCVEngine(BaseEngine):
         ``base × taper`` 软权重把像素拉回纸面基线：
 
         * ``base = clip((d-3)/8, 0, 1)``：越暗权重越高；
-        * ``taper``：d≤35 全权重，35~55 线性衰减到 0，d>55 不动，
+        * ``taper``：d≤55 全权重（整段浅灰带彻底拉白，消除残影），d>55 不动，
           避免把笔画抗锯齿边缘误提亮导致笔画发虚。
 
         早期版本把笔画核心外扩 5x5 做硬保护，实测会误挡 2882 个浅灰
@@ -265,13 +265,19 @@ class OpenCVEngine(BaseEngine):
             if x2 > x1 and y2 > y1:
                 box[y1:y2, x1:x2] = True
 
-        d_lo, alpha_div = 3.0, 8.0
-        t_hi, soft_from = 55.0, 35.0
+        # 与前端 faint_engine.js 同口径：d>=6 全量拉白、整段浅灰带 d∈[3,55] 不衰减，
+        # 修复 taper 在 d∈[35,55] 的"淡了但还看得见"残影。深墨笔画(gray<150)仍硬保护。
+        d_lo, alpha_div = 3.0, 3.0
+        t_hi, soft_from = 55.0, 55.0
         base = np.clip((d - d_lo) / alpha_div, 0.0, 1.0).astype(np.float32)
-        taper = np.where(
-            d <= soft_from, 1.0,
-            np.clip((t_hi - d) / (t_hi - soft_from), 0.0, 1.0),
-        ).astype(np.float32)
+        # soft_from==t_hi 时整段浅灰带全权重，直接全 1，避免除零 warning
+        if soft_from >= t_hi:
+            taper = np.ones_like(base)
+        else:
+            taper = np.where(
+                d <= soft_from, 1.0,
+                np.clip((t_hi - d) / (t_hi - soft_from), 0.0, 1.0),
+            ).astype(np.float32)
         alpha = base * taper
         alpha[(d < d_lo) | (d > t_hi) | strong | (~box)] = 0.0
 
@@ -288,7 +294,7 @@ class OpenCVEngine(BaseEngine):
             "stroke_pixels": int((strong & box).sum()),
             "bg_level": round(float(np.median(bg_gray[box])) if box.any() else 255.0, 1),
             "darkness_range": [3, 55],
-            "taper": {"soft_from": 35, "hard_stop": 55},
+            "taper": {"soft_from": 55, "hard_stop": 55},
             "stroke_core_preserved": bool(
                 np.array_equal(result[strong & box], bgr[strong & box])),
             "residual_estimate": residual,
