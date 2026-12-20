@@ -160,8 +160,10 @@ class Orchestrator:
 
                 except RecoverableError as e:
                     last_error = e
+                    # 记录完整 details（kind/stage/retryable/platform/host/hint），
+                    # 让源头解析等引擎的失败可追踪到"哪一步、哪个平台、能否重试"。
                     ctx.log("engine.failed", engine=kind, level="warn",
-                            code=e.code, reason=e.message)
+                            code=e.code, reason=e.message, details=e.details)
                     ctx.status = "failed_retry"
                     if not self._should_retry(kind, order):
                         break

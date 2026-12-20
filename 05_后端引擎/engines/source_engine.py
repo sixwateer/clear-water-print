@@ -32,8 +32,10 @@
 
 import base64
 import os
+import re
 import time
 from typing import NamedTuple
+from urllib.parse import urlparse
 
 from PIL import Image
 from io import BytesIO
@@ -55,11 +57,71 @@ _COMPLIANCE_NOTE = (
 _DEFAULT_SERVICE_URL = "http://127.0.0.1:8001"  # 8000 被本服务占用，故默认 8001
 _PARSE_PATH = "/video/share/url/parse"
 
+# 来源识别：host 关键词 → 平台名。覆盖主域名、短链域名与常见别名。
+# 参考 parse-video-py 支持的平台集合，按本项目实际用到的平台裁剪。
 _PLATFORM_HINTS = (
-    ("xiaohongshu", "xiaohongshu"), ("xhslink", "xiaohongshu"),
-    ("douyin", "douyin"), ("kuaishou", "kuaishou"),
-    ("bilibili", "bilibili"), ("weibo", "weibo"),
+    ("xiaohongshu", "xiaohongshu"), ("xhslink", "xiaohongshu"), ("xhs.", "xiaohongshu"),
+    ("douyin", "douyin"), ("iesdouyin", "douyin"),
+    ("kuaishou", "kuaishou"), ("chenzhongtech", "kuaishou"),
+    ("bilibili", "bilibili"), ("b23.tv", "bilibili"),
+    ("weibo", "weibo"), ("t.cn", "weibo"),
+    ("toutiao", "toutiao"), ("ixigua", "toutiao"),
+    ("v.douyin", "douyin"),
 )
+
+_MAX_URL_LEN = 2048
+
+
+class _SourceRef(NamedTuple):
+    """校验后的来源引用：规范化 URL + 识别出的平台。"""
+    url: str
+    platform: str
+    host: str
+
+
+def validate_source_url(value) -> _SourceRef:
+    """请求前校验分享链接并识别平台（问题 A/B 修复）。
+
+    - 空 / 纯空白 / 非字符串 → ``invalid_input``，不发网络请求。
+    - 非 http(s) scheme（javascript/file/data ...）→ ``invalid_input``，防注入。
+    - 超长（>_MAX_URL_LEN）→ ``invalid_input``，避免异常负载。
+    - 合法 http(s)（含测试用 ``https://x/p``）放行；平台未知标记为 ``unknown``
+      但不拦截（解析服务可能支持更多平台），仅在 hint 里提示。
+
+    所有异常都带 ``stage=validate`` / ``retryable=False`` / ``platform`` / ``host``，
+    供上层 trace 记录，形成可追踪错误。
+    """
+    def _fail(msg: str, hint: str, *, platform="unknown", host="") -> None:
+        raise ParseFailedError(
+            msg, kind="invalid_input",
+            stage="validate", retryable=False, platform=platform, host=host,
+            hint=hint,
+        )
+
+    if value is None or not isinstance(value, str):
+        _fail("分享链接为空或类型非法", "提供自有内容的平台分享链接（http/https），或改上传图片。")
+    raw = value.strip()
+    if not raw:
+        _fail("分享链接为空", "提供自有内容的平台分享链接（http/https），或改上传图片。")
+    if len(raw) > _MAX_URL_LEN:
+        _fail(f"分享链接过长（{len(raw)} 字符，上限 {_MAX_URL_LEN}）",
+              "缩短链接或使用平台短链后重试。")
+    try:
+        parts = urlparse(raw)
+    except Exception:
+        _fail("分享链接格式无法解析", "确认链接是完整 http(s) 地址。")
+    scheme = (parts.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        _fail(f"分享链接协议不支持（{scheme or '无'}）",
+              "仅接受 http/https 分享链接；javascript/file/data 等协议被拒绝。",
+              host=parts.netloc)
+    host = (parts.hostname or "").lower()
+    platform = "unknown"
+    for key, name in _PLATFORM_HINTS:
+        if key in host or key in raw.lower():
+            platform = name
+            break
+    return _SourceRef(url=raw, platform=platform, host=host)
 
 
 class _Resource(NamedTuple):
@@ -244,8 +306,12 @@ class SourceEngine(FusionEngine):
         if explicit:
             return str(explicit)
         s = (source_url or "").lower()
+        try:
+            host = (urlparse(s).hostname or "").lower()
+        except Exception:
+            host = ""
         for key, name in _PLATFORM_HINTS:
-            if key in s:
+            if key in host or key in s:
                 return name
         return "unknown"
 
@@ -260,9 +326,11 @@ class SourceEngine(FusionEngine):
         if not ctx.source_url:
             raise ParseFailedError(
                 "引擎A需要分享链接（source_url），当前输入为空",
-                kind="invalid_input",
-                hint="提供自有内容的平台分享链接，或改上传图片走其他引擎。",
+                kind="invalid_input", stage="validate", retryable=False,
+                platform="unknown", hint="提供自有内容的平台分享链接，或改上传图片走其他引擎。",
             )
+        # 请求前校验 + 平台识别（问题 A/B）：异常输入不打到解析服务。
+        ref = validate_source_url(ctx.source_url)
         if not self.available:
             raise ParseFailedError(
                 "源头解析服务地址未配置",
@@ -275,7 +343,7 @@ class SourceEngine(FusionEngine):
         try:
             resp = requests.get(
                 self._parse_endpoint(),
-                params={"url": ctx.source_url},
+                params={"url": ref.url},
                 headers=headers,
                 timeout=self.timeout,
             )
@@ -283,13 +351,15 @@ class SourceEngine(FusionEngine):
             raise ParseFailedError(
                 f"源头解析服务不可达：{e}",
                 cause=e, kind="service_unreachable",
+                stage="request", retryable=True, platform=ref.platform, host=ref.host,
                 hint=("确认 parse-video-py 已启动（uvicorn main:app --reload，默认 8000）；"
                       "本服务默认探测 8001，请用 PARSE_SERVICE_URL 指向正确地址。"),
             )
         if getattr(resp, "status_code", 200) != 200:
             raise ParseFailedError(
                 f"解析服务返回 HTTP {resp.status_code}",
-                kind="service_unreachable",
+                kind="service_unreachable", stage="request", retryable=True,
+                platform=ref.platform, host=ref.host,
                 hint="检查服务地址与 Basic Auth 配置；parse-video-py 正常应返回 HTTP 200。",
             )
         try:
@@ -297,6 +367,7 @@ class SourceEngine(FusionEngine):
         except Exception as e:
             raise ParseFailedError(
                 "解析服务返回非 JSON 内容", cause=e, kind="parse_failed",
+                stage="parse", retryable=True, platform=ref.platform, host=ref.host,
                 hint="确认请求的是 /video/share/url/parse 且未返回登录页/反爬页面。",
             )
 
@@ -307,7 +378,8 @@ class SourceEngine(FusionEngine):
         if not resource.url:
             raise ParseFailedError(
                 "解析结果中无图片地址（既无 images[].url 也无 video_url/cover_url）",
-                kind="no_image_url",
+                kind="no_image_url", stage="parse", retryable=False,
+                platform=ref.platform, host=ref.host,
                 hint="确认链接是图文或视频笔记且平台受支持；仅处理自有或已授权内容。",
             )
 
@@ -329,6 +401,7 @@ class SourceEngine(FusionEngine):
         except Exception as e:
             raise ParseFailedError(
                 f"图片下载或解码失败：{e}", cause=e, kind="image_download_failed",
+                stage="download", retryable=True, platform=ref.platform, host=ref.host,
                 hint="图片地址可能已过期或网络受限；稍后重试，或改用图片输入走引擎B。",
             )
 
@@ -336,14 +409,18 @@ class SourceEngine(FusionEngine):
         if not isinstance(author, (dict, str)):
             author = author if author is None else str(author)
         meta = {
-            "source_url": ctx.source_url,
+            "source_url": ref.url,
             "image_url": resource.url,
             "resource_kind": resource.kind,
             "title": data.get("title") or "",
             "author": author,
             "selected_index": resource.selected_index,
             "total_images": resource.total_images,
-            "source_platform": self._platform(ctx.source_url, data),
+            # 优先用链接校验阶段识别的平台（稳定），服务显式返回时以其为准
+            "source_platform": (data.get("source_platform") or data.get("platform")
+                                or (ref.platform if ref.platform != "unknown"
+                                    else self._platform(ctx.source_url, data))),
+            "source_host": ref.host,
             "note": _COMPLIANCE_NOTE,
         }
         if images and image_index >= len(images):

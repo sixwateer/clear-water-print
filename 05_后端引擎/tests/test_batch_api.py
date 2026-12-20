@@ -256,5 +256,55 @@ class TestBatchEnginesDoc(unittest.TestCase):
         self.assertEqual(paths, {"/api/v2/batch/process", "/api/v2/batch/detect"})
 
 
+class TestBatchVerify(unittest.TestCase):
+    """问题 C/D/E：verify=1 时输出质量指标、manifest、可追踪错误。"""
+
+    def test_verify_json_reports_quality(self):
+        image = _synthetic((30, 60, 90))
+        data = asyncio.run(api_v2.batch_process(**_batch_kwargs(
+            [_upload(image, "a.png")], json.dumps(RECTS), verify=True)))
+        item = data["results"][0]
+        self.assertIn("quality", item)
+        q = item["quality"]
+        self.assertTrue(q["ok"])
+        self.assertTrue(q["size_match"])
+        self.assertIn(q["verdict"], ("pass", "no_change"))
+
+    def test_verify_zip_has_manifest(self):
+        import zipfile
+        files = [_upload(_synthetic((30, 60, 90)), "a.png"),
+                 _upload(_synthetic((90, 60, 30)), "b.png")]
+        resp = asyncio.run(api_v2.batch_process(**_batch_kwargs(
+            files, json.dumps(RECTS), format="zip", verify=True)))
+        with zipfile.ZipFile(io.BytesIO(resp.body)) as zf:
+            names = zf.namelist()
+            self.assertIn("manifest.json", names)
+            mf = json.loads(zf.read("manifest.json"))
+            self.assertEqual(mf["count"], 2)
+            self.assertEqual(mf["succeeded"], 2)
+            self.assertEqual([i["filename"] for i in mf["items"]], ["a.png", "b.png"])
+
+    def test_verify_manifest_tracks_failed_item(self):
+        import zipfile
+        files = [_upload_bad("bad.png"), _upload(_synthetic((30, 60, 90)), "ok.png")]
+        resp = asyncio.run(api_v2.batch_process(**_batch_kwargs(
+            files, json.dumps(RECTS), format="zip", verify=True)))
+        with zipfile.ZipFile(io.BytesIO(resp.body)) as zf:
+            mf = json.loads(zf.read("manifest.json"))
+        failed = [i for i in mf["items"] if i["status"] == "failed"]
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]["filename"], "bad.png")
+        self.assertIn("error", failed[0])
+
+    def test_error_has_traceable_stage_and_retryable(self):
+        data = asyncio.run(api_v2.batch_process(**_batch_kwargs(
+            [_upload_bad("bad.png")], json.dumps(RECTS))))
+        item = data["results"][0]
+        self.assertEqual(item["status"], "failed")
+        self.assertIn("error_stage", item)
+        self.assertIn("retryable", item)
+        self.assertIsInstance(item["retryable"], bool)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

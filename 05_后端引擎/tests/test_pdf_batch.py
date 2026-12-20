@@ -233,5 +233,31 @@ class TestPdfBatch(unittest.TestCase):
         self.assertIn("pymupdf", json.loads(resp.body)["error"])
 
 
+@unittest.skipUnless(HAS_PYMUPDF, SKIP_REASON)
+class TestPdfBatchVerify(unittest.TestCase):
+    """问题 C：verify=1 时 PDF 逐页质量指标（响应头 + ZIP manifest）。"""
+
+    def test_verify_zip_manifest_and_quality_header(self):
+        resp = asyncio.run(api_v2.batch_pdf(
+            **_pdf_kwargs(_make_pdf(2), format="zip", verify=True)))
+        self.assertIn("X-Pdf-Quality", resp.headers)
+        quality = json.loads(resp.headers["X-Pdf-Quality"])
+        self.assertEqual(len(quality), 2)
+        for q in quality:
+            self.assertIn("verdict", q)
+            self.assertIn("changed_outside_box", q)
+        with zipfile.ZipFile(io.BytesIO(resp.body)) as zf:
+            self.assertIn("manifest.json", zf.namelist())
+            mf = json.loads(zf.read("manifest.json"))
+            self.assertEqual(mf["pages"], 2)
+            self.assertEqual(len(mf["items"]), 2)
+
+    def test_verify_default_off_no_manifest(self):
+        resp = asyncio.run(api_v2.batch_pdf(**_pdf_kwargs(_make_pdf(1), format="zip")))
+        with zipfile.ZipFile(io.BytesIO(resp.body)) as zf:
+            self.assertNotIn("manifest.json", zf.namelist())
+        self.assertNotIn("X-Pdf-Quality", resp.headers)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

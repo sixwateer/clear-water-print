@@ -253,6 +253,74 @@ class TestXhsHdUrl(unittest.TestCase):
         self.assertEqual(_upgrade_xhs_hd_url("https://cdn.example/a.jpg"), "https://cdn.example/a.jpg")
 
 
+class TestSourceUrlValidation(unittest.TestCase):
+    """问题 A/B 修复：请求前链接校验 + 平台识别 + 可追踪错误。"""
+
+    def test_validate_accepts_https_and_detects_platform(self):
+        ref = source_engine.validate_source_url("https://www.xiaohongshu.com/explore/abc?x=1")
+        self.assertEqual(ref.platform, "xiaohongshu")
+        self.assertEqual(ref.host, "www.xiaohongshu.com")
+        self.assertIn("xiaohongshu", ref.url)
+
+    def test_validate_short_link_platform(self):
+        self.assertEqual(source_engine.validate_source_url("https://xhslink.com/a/xyz").platform,
+                         "xiaohongshu")
+        self.assertEqual(source_engine.validate_source_url("https://v.douyin.com/abc").platform,
+                         "douyin")
+        self.assertEqual(source_engine.validate_source_url("https://b23.tv/abc").platform,
+                         "bilibili")
+
+    def test_validate_allows_minimal_https(self):
+        # 测试与自建服务常用极简 host，仍属合法 http(s)，不得拦截
+        ref = source_engine.validate_source_url("https://x/p")
+        self.assertEqual(ref.platform, "unknown")
+        self.assertEqual(ref.host, "x")
+
+    def test_invalid_inputs_rejected_with_traceable_error(self):
+        bad_cases = [
+            "   ", "not-a-url", "javascript:alert(1)",
+            "file:///etc/passwd", "data:text/html,x", "x" * 3000,
+        ]
+        for bad in bad_cases:
+            with self.subTest(bad=bad[:20]):
+                with self.assertRaises(ParseFailedError) as cm:
+                    source_engine.validate_source_url(bad)
+                err = cm.exception
+                self.assertEqual(err.details.get("kind"), "invalid_input")
+                self.assertEqual(err.details.get("stage"), "validate")
+                self.assertIs(err.details.get("retryable"), False)
+                self.assertIn("hint", err.details)
+
+    def test_execute_does_not_call_service_on_invalid_input(self):
+        with patch("engines.source_engine.requests.get") as fake:
+            with self.assertRaises(ParseFailedError):
+                SourceEngine(SERVICE).execute(
+                    ProcessContext(source_url="javascript:alert(1)", authorized=True))
+            fake.assert_not_called(), "非法输入不应打到解析服务"
+
+    def test_execute_error_details_include_platform_and_stage(self):
+        with patch("engines.source_engine.requests.get",
+                   side_effect=RuntimeError("connection refused")):
+            with self.assertRaises(ParseFailedError) as cm:
+                SourceEngine(SERVICE).execute(
+                    ProcessContext(source_url="https://www.xiaohongshu.com/explore/abc",
+                                   authorized=True))
+        err = cm.exception
+        self.assertEqual(err.details.get("stage"), "request")
+        self.assertEqual(err.details.get("platform"), "xiaohongshu")
+        self.assertIs(err.details.get("retryable"), True)
+
+    def test_success_meta_has_source_host(self):
+        with patch("engines.source_engine.requests.get",
+                   side_effect=[_json_resp(_payload(images=[{"url": "https://cdn/0.jpg"}])),
+                                _img_resp()]):
+            out = SourceEngine(SERVICE).execute(
+                ProcessContext(source_url="https://www.xiaohongshu.com/explore/abc",
+                               authorized=True))
+        self.assertEqual(out.meta["source_platform"], "xiaohongshu")
+        self.assertEqual(out.meta["source_host"], "www.xiaohongshu.com")
+
+
 def _run():
     print("=" * 56)
     print("引擎A 源头解析契约回归测试（mock，不联网）")
@@ -260,7 +328,7 @@ def _run():
     loader = unittest.TestLoader()
     suite = unittest.TestSuite()
     for cls in (TestSourceEngineContract, TestSourceEngineAuthAndFallback,
-                TestSourceEngineErrorsAndDegrade, TestXhsHdUrl):
+                TestSourceEngineErrorsAndDegrade, TestXhsHdUrl, TestSourceUrlValidation):
         suite.addTests(loader.loadTestsFromTestCase(cls))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     total = result.testsRun

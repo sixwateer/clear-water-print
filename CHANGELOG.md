@@ -4,6 +4,24 @@
 
 ---
 
+## v3.0 · 2026-12-20 — 后端批量去水印 + 源头解析两模块迭代完善
+
+### 批量去水印（问题 C/D/E/F）
+- 新增 `pipeline/quality_verify.py`：verify_repair 输出框内变化/框外改动/深墨保真/浅灰拉白/verdict；numpy 可选降级；修复自测发现的 int16 灰度溢出 bug。
+- `/batch/process`、`/batch/pdf` 加 `verify` 参数（默认关）：json 附 quality、zip 附 manifest.json（序号↔源文件↔质量，失败页留痕）、PDF 加 X-Pdf-Quality 响应头。
+- 错误加 `error_stage`/`retryable` 追踪字段；Form 哨兵归一化避免直接调用误开验证。
+
+### 源头解析（问题 A/B）
+- 新增 `validate_source_url`：请求前拦截空/非URL/javascript/file/data/超长输入（invalid_input，不发请求）；平台识别扩展主流平台+短链。
+- 错误带 stage/retryable/platform/host/hint；Orchestrator trace 记录 details；成功 meta 含 source_platform/host。
+- 实测异常输入 2067ms→30ms，HTTP 422 + 精确原因 + 可追踪 details。
+
+### 验证
+- 后端全量 **144/144**（原 124 + 新增 20）；真实 13 页 PDF verify=1 全部 verdict=pass（框外 0、笔画保真）。
+- 迭代闭环报告：`08_自测/后端两模块迭代报告.md`（每轮问题/修改/测试/效果反馈）。
+
+---
+
 ## v2.9 · 2026-12-18 — 后端版页面加源头解析链接框 + PDF 多页 + faint 框架
 
 ### 后端版页面（`原始原型_对接后端版.html`）新能力

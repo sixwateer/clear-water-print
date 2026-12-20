@@ -440,6 +440,7 @@ async def batch_process(
     polygon: str = Form("", description="轮廓去除用：闭合轮廓点 JSON [[[x,y],...]]（整批共享）"),
     format: str = Form("json", description="json（逐图结果） | zip（01.png/02.png... 打包）"),
     include_image: bool = Form(False, description="json 模式下是否在每项附带 image_base64"),
+    verify: bool = Form(False, description="是否逐图做效果验证（框内变化/框外不变/笔画保真/浅灰拉白），zip 模式附 manifest.json"),
 ):
     """批量图片修复：多图共享参数，逐图复用单图 /process 流水线，逐图隔离异常。
 
@@ -463,6 +464,9 @@ async def batch_process(
         format=zip：``application/zip``，仅含成功图片 ``01.png``/``02.png``...
         （按上传顺序编号，跳过失败项），响应头带 X-Batch-* 统计。
     """
+    # 直接调用（单测）时 Form 默认值会变成哨兵对象，这里显式归一化为 bool，
+    # 避免把 Form 哨兵当 True 误开验证。HTTP 路径传入的是真 bool，不受影响。
+    verify = verify if isinstance(verify, bool) else False
     if not files:
         return JSONResponse({"error": "至少需要上传一张图片"}, status_code=400)
     if format not in ("json", "zip"):
@@ -479,9 +483,18 @@ async def batch_process(
 
     results: list[dict] = []
     zip_entries: list[tuple[str, bytes]] = []
+    manifest: list[dict] = []
     for idx, (upload, filename, rect_json) in enumerate(zip(files, filenames, per_rects)):
         item: dict = {"index": idx, "filename": filename}
+        src_bytes: bytes | None = None
         try:
+            if verify:
+                # 先读原图字节做验证基线，随后 seek(0) 复位供 process_fusion 使用。
+                try:
+                    src_bytes = await upload.read()
+                    await upload.seek(0)
+                except Exception:
+                    src_bytes = None
             # 直接复用单图端点：全部参数显式传入，避免直接调用时拿到 Form 哨兵。
             resp = await process_fusion(
                 file=upload,
@@ -504,11 +517,17 @@ async def batch_process(
             status_code = getattr(resp, "status_code", 200)
             if isinstance(resp, JSONResponse) or status_code != 200:
                 body = _json_from_response(resp)
+                raw_err = body.get("error", body)
+                # 可追踪字段独立于 error 主体：保留 error 原类型（兼容既有字符串契约），
+                # 同时用 error_stage/retryable 提供结构化追踪（问题 D）。
                 item.update(
                     status="failed",
                     engine_used=None,
                     meta={},
-                    error=body.get("error", body),
+                    error=raw_err,
+                    error_stage=(raw_err.get("stage") if isinstance(raw_err, dict) else None) or "pipeline",
+                    retryable=(raw_err.get("retryable") if isinstance(raw_err, dict)
+                               else status_code in (408, 429, 500, 502, 503, 504)),
                     http_status=status_code,
                 )
             else:
@@ -518,8 +537,23 @@ async def batch_process(
                     meta=_meta_from_response(resp),
                     error=None,
                 )
+                if verify and src_bytes is not None:
+                    try:
+                        from pipeline.quality_verify import verify_repair
+                        rects_px = json.loads(rect_json) if rect_json else []
+                        if isinstance(rects_px, dict):  # 按文件名格式取当前文件
+                            rects_px = rects_px.get(filename, [])
+                        q = verify_repair(src_bytes, resp.body, rects_px,
+                                          framework=resp.headers.get("X-Framework-Used") or "smart")
+                        item["quality"] = q
+                    except Exception as qe:  # 验证失败不影响主结果
+                        item["quality"] = {"ok": False, "verdict": "verify_error",
+                                           "error": f"{type(qe).__name__}: {qe}"}
                 if format == "zip":
-                    zip_entries.append((f"{len(zip_entries) + 1:02d}.png", resp.body))
+                    arcname = f"{len(zip_entries) + 1:02d}.png"
+                    zip_entries.append((arcname, resp.body))
+                    manifest.append({"entry": arcname, "index": idx, "filename": filename,
+                                     "status": "succeeded", "quality": item.get("quality")})
                 elif include_image:
                     item["image_base64"] = base64.b64encode(resp.body).decode("ascii")
         except Exception as e:  # 逐图隔离：任何未预期异常只影响当前图
@@ -528,8 +562,12 @@ async def batch_process(
                 engine_used=None,
                 meta={},
                 error={"type": type(e).__name__, "code": "batch_item_error",
-                       "message": f"{type(e).__name__}: {e}"},
+                       "message": f"{type(e).__name__}: {e}",
+                       "stage": "batch_item", "retryable": False},
             )
+        if format == "zip" and verify and item["status"] == "failed":
+            manifest.append({"entry": None, "index": idx, "filename": filename,
+                             "status": "failed", "error": item.get("error")})
         results.append(item)
 
     succeeded = sum(1 for r in results if r["status"] == "succeeded")
@@ -540,6 +578,12 @@ async def batch_process(
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for arcname, data in zip_entries:
                 zf.writestr(arcname, data)
+            if verify:
+                # manifest 映射 序号↔源文件↔质量，失败页也留痕（问题 E）
+                zf.writestr("manifest.json", json.dumps({
+                    "count": len(results), "succeeded": succeeded, "failed": failed,
+                    "items": manifest,
+                }, ensure_ascii=False, indent=2))
         return Response(
             content=buf.getvalue(),
             media_type="application/zip",
@@ -653,6 +697,7 @@ async def batch_pdf(
     strict_box: bool = Form(True, description="仅把框内修复像素写回原图"),
     dpi: int = Form(150, description="PDF 渲染 DPI（72~600，默认 150）"),
     format: str = Form("pdf", description="pdf（合成 PDF） | zip（逐页 PNG 打包）"),
+    verify: bool = Form(False, description="是否逐页做效果验证（框内变化/框外不变/笔画保真）"),
 ):
     """PDF 多页批量修复：逐页渲染 → 复用单图 /process → 合成 PDF 或 ZIP。
 
@@ -682,6 +727,7 @@ async def batch_pdf(
         X-Failed / X-Pdf-Errors（失败页的 page+error JSON）。
         format=zip：``application/zip``，仅含成功页 ``01.png`` / ``02.png``...（跳过失败页）。
     """
+    verify = verify if isinstance(verify, bool) else False  # 直接调用时 Form 哨兵归一化
     if format not in ("pdf", "zip"):
         return JSONResponse({"error": "format 仅支持 pdf | zip"}, status_code=400)
     if (isinstance(dpi, bool) or not isinstance(dpi, (int, float))
@@ -760,6 +806,15 @@ async def batch_pdf(
                 item.update(status="succeeded", mode=mode, rect=rects,
                             engine_used=resp.headers.get("X-Engine-Used") or None,
                             meta=_meta_from_response(resp), error=None)
+                if verify:
+                    try:
+                        from pipeline.quality_verify import verify_repair
+                        q = verify_repair(_encode_png(image), resp.body, rects,
+                                          framework=resp.headers.get("X-Framework-Used") or framework)
+                        item["quality"] = q
+                    except Exception as qe:
+                        item["quality"] = {"ok": False, "verdict": "verify_error",
+                                           "error": f"{type(qe).__name__}: {qe}"}
                 # 直接保留单图响应字节：ZIP 条目与单图 /process 逐字节一致。
                 png_entries.append(resp.body)
                 page_sizes.append(page_size)
@@ -783,12 +838,31 @@ async def batch_pdf(
         "X-Pdf-Errors": json.dumps(error_report, ensure_ascii=True),
         "Access-Control-Expose-Headers": "X-Pdf-Pages,X-Succeeded,X-Failed,X-Pdf-Errors",
     }
+    if verify:
+        # verify=1 时把逐页质量放进响应头与 ZIP 的 manifest.json
+        quality_report = [
+            {"page": r["page"], "verdict": r.get("quality", {}).get("verdict"),
+             "changed_in_box": r.get("quality", {}).get("changed_in_box"),
+             "changed_outside_box": r.get("quality", {}).get("changed_outside_box"),
+             "stroke_preserved": r.get("quality", {}).get("stroke_preserved")}
+            for r in results if r["status"] == "succeeded"
+        ]
+        headers["X-Pdf-Quality"] = json.dumps(quality_report, ensure_ascii=True)
+        headers["Access-Control-Expose-Headers"] += ",X-Pdf-Quality"
 
     if format == "zip":
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for i, png in enumerate(png_entries, start=1):
                 zf.writestr(f"{i:02d}.png", png)
+            if verify:
+                zf.writestr("manifest.json", json.dumps({
+                    "pages": len(rendered), "succeeded": succeeded, "failed": failed,
+                    "items": [{"entry": f"{r['page']:02d}.png" if r["status"] == "succeeded" else None,
+                               "page": r["page"], "status": r["status"],
+                               "quality": r.get("quality"), "error": r.get("error")}
+                              for r in results],
+                }, ensure_ascii=False, indent=2))
         return Response(
             content=buf.getvalue(),
             media_type="application/zip",
