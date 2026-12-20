@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 chcp 65001 >nul
 title 净像 · 启动全部服务
 cd /d "%~dp0.."

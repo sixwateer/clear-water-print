@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 chcp 65001 >nul
 title 净像 · 源头解析服务
 cd /d "%~dp0..\06_素材与示例\parse-video-service"
