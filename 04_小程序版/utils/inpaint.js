@@ -216,8 +216,8 @@ function repair(imageData, rects, mode, iters) {
     textWatermarkRemove(imageData, rects);
     return imageData;
   }
-  if (mode === 'faint') {
-    faintWatermarkRemove(imageData, rects);
+  if (mode === 'faint' || mode === 'faint_white') {
+    faintWatermarkRemove(imageData, rects, mode);
     return imageData;
   }
   rects.forEach(function (r) {
@@ -263,8 +263,10 @@ function repairStrict(imageData, rects, mode, iters, opts) {
   repair({ width: W, height: H, data: work }, rects, mode, iters);
 
   if (mode === 'texture' && opts.textureDetail !== false) {
+    // 从**未修复的原图**采样高频：work 的框外扩 grow 区已被扩散改写，
+    // 从 work 采样会拿到 0 高频 → 纹理回注失效 → 输出和 smart 一样糊。
     rects.forEach(function (r) {
-      injectTextureDetail(work, W, H, r.x, r.y, r.w, r.h);
+      injectTextureDetail(work, W, H, r.x, r.y, r.w, r.h, dst);
     });
   }
 
@@ -399,9 +401,10 @@ function textWatermarkRemove(imageData, rects) {
  * @param {ImageData} imageData
  * @param {Array} rects 原图像素坐标框
  */
-function faintWatermarkRemove(imageData, rects) {
+function faintWatermarkRemove(imageData, rects, mode) {
   const data = imageData.data, W = imageData.width, H = imageData.height;
   if (!rects || !rects.length) return imageData;
+  const whiteMode = (mode === 'faint_white' || mode === 'white');
 
   // 1) 灰度
   const gray = new Float32Array(W * H);
@@ -463,15 +466,24 @@ function faintWatermarkRemove(imageData, rects) {
   }
 
   // 4) 暗度差 d 与软权重 alpha（逐像素，就地写回，用逐通道纸面基线回填）
-  const dLo = 3, div = 8, softFrom = 35, hardStop = 55;
+  //    口径与前端 faint_engine.js / 后端 opencv_engine.py 一致：div=3/softFrom=55，
+  //    整段浅灰带完全拉白，消除"淡了但还看得见"的残影。
+  const dLo = 3, div = 3, softFrom = 55, hardStop = 55;
+  const WHITE_K = 210;  // faint_white 二值阈值
   for (let i = 0; i < W * H; i++) {
     if (!box[i]) continue;
     const d = bgGray[i] - gray[i];
-    if (d < dLo || d > hardStop) continue;
     if (gray[i] < 150) continue; // 硬保护真实笔画核心
-    const base = Math.min(1, (d - dLo) / div);
-    const taper = d <= softFrom ? 1 : Math.max(0, (hardStop - d) / (hardStop - softFrom));
-    const a = base * taper;
+    let a;
+    if (whiteMode) {
+      // faint_white：gray>=210 全量拉回纸面（照片浅灰水印最优，纹理零损伤）
+      a = gray[i] >= WHITE_K ? 1 : 0;
+    } else {
+      if (d < dLo || d > hardStop) continue;
+      const base = Math.min(1, (d - dLo) / div);
+      const taper = d <= softFrom ? 1 : Math.max(0, (hardStop - d) / (hardStop - softFrom));
+      a = base * taper;
+    }
     if (a <= 0) continue;
     const c = i * 4;
     data[c] = data[c] * (1 - a) + bgR[i] * a;
@@ -486,18 +498,22 @@ function faintWatermarkRemove(imageData, rects) {
  * 扩散结果是平滑的，回注高频后纹理背景不会变成一块“塑料平色”。
  * 采样行在框外，未被修复改写，因此回注的确实是原图的背景纹理。
  */
-function injectTextureDetail(work, W, H, x, y, w, h) {
+function injectTextureDetail(work, W, H, x, y, w, h, src) {
   x = Math.max(0, Math.round(x)); y = Math.max(0, Math.round(y));
   w = Math.min(w, W - x); h = Math.min(h, H - y);
   if (w < 8 || h < 8) return;
-  const top = y - 2, bottom = y + h + 1;
+  // 采样行要在外扩 grow 之外（grow 最大 12），否则落在已扩散区拿不到高频。
+  // 从原图 src 采样，彻底避开"从 work 采样=0 高频"的失效。
+  const SAMPLE = 14;
+  const top = y - SAMPLE, bottom = y + h + SAMPLE;
   const hasTop = top >= 1, hasBottom = bottom < H - 1;
   if (!hasTop && !hasBottom) return;
 
+  const sampleSrc = src || work;
   const rgb = function (row, col) {
     if (row < 0 || row >= H) return [0, 0, 0];
     const q = (row * W + Math.max(0, Math.min(W - 1, col))) * 4;
-    return [work[q], work[q + 1], work[q + 2]];
+    return [sampleSrc[q], sampleSrc[q + 1], sampleSrc[q + 2]];
   };
 
   for (let jj = 0; jj < h; jj++) for (let ii = 0; ii < w; ii++) {

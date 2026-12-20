@@ -23,6 +23,7 @@ var FRAMEWORK_LABEL = {
   smart: '智能扩散',
   text: '文字水印',
   faint: '浅色淡水印',
+  faint_white: '白纸浅灰强去除',
   texture: '纹理重建',
   average: '快速填充'
 };
