@@ -1706,6 +1706,9 @@ function downloadPdfZip(){
 
 function showResult(url,meta){
   S.resultData=url;
+  // 从 PDF/批量模式切回单图时，对比区曾被隐藏，这里必须恢复（否则效果对比"不见了"）
+  $('compareBox').style.display='block';
+  $('handle').style.display='';
   $('imgAfter').src=url;
   $('imgBefore').src=baseImage.src;
   $('imgBefore').style.clipPath='inset(0 50% 0 0)';

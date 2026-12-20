@@ -4,6 +4,24 @@
 
 ---
 
+## v3.5 · 2026-12-20 — 后端版效果对比区恢复
+
+### 问题（用户截图反馈）
+后端版单图修复后"效果对比不见了"——画布下方直接空白到 footer。
+
+### 根因
+前几轮修 PDF/批量模式时，`handlePdf`/`callBackendBatch` 把 `#compareBox` 设为 `display:none` 隐藏空白对比区；但 `showResult`（单图修复）没恢复它。用户先试 PDF/批量再切回单图时，对比区仍是隐藏状态。
+
+### 修复
+`showResult` 开头恢复 `compareBox` / `handle` 的 display，before/after 图正常载入。
+
+### 验证
+- 新增 `test_backend_compare_restore.js` 5/5（vm 模拟 PDF→单图切换，断言对比区恢复）。
+- 新增 `test_backend_compare_e2e.js` 7/7（真实浏览器：上传单图→拖框→修复→对比区可见、前后图载入、无 JS 报错）。
+- 后端版四套 62/62、后端 152/152 全绿。
+
+---
+
 ## v3.4 · 2026-12-20 — 淡灰水印残留修复 + LaMa 下载链路加固
 
 ### 淡灰水印"淡了但还看得见"（用户截图反馈，第7页往后都有）
