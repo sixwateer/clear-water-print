@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>净像 · 使用说明书</title>
+<style>
+:root{
+  --primary:#2563eb;--primary-d:#1d4ed8;--ok:#16a34a;--warn:#d97706;--ink:#1f2937;--ink2:#4b5563;--ink3:#9ca3af;
+  --bg:#f5f7fa;--card:#fff;--line:#e5e7eb;--soft:#eff6ff;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.7;padding:20px}
+.wrap{max-width:920px;margin:0 auto}
+.hero{background:linear-gradient(135deg,#2563eb,#4f46e5);color:#fff;border-radius:18px;padding:30px 34px;margin-bottom:22px;box-shadow:0 8px 24px rgba(37,99,235,.18)}
+.hero h1{font-size:27px;margin-bottom:8px}
+.hero p{opacity:.92;font-size:14.5px}
+.hero .badge{display:inline-block;background:rgba(255,255,255,.18);border-radius:20px;padding:3px 12px;font-size:12px;margin-top:12px;margin-right:8px}
+.card{background:var(--card);border-radius:14px;padding:24px 26px;margin-bottom:18px;box-shadow:0 2px 10px rgba(0,0,0,.04)}
+.card h2{font-size:19px;margin-bottom:16px;padding-bottom:10px;border-bottom:2px solid var(--soft);display:flex;align-items:center;gap:9px}
+.card h2 .n{background:var(--primary);color:#fff;width:26px;height:26px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0}
+.card h3{font-size:15px;margin:18px 0 8px;color:var(--primary-d)}
+p,li{font-size:14.5px;color:var(--ink2)}
+ul,ol{padding-left:22px;margin:8px 0}
+li{margin:5px 0}
+code{font-family:var(--mono);background:#f1f5f9;padding:2px 7px;border-radius:5px;font-size:13px;color:#0f172a}
+.path{display:inline-block;background:#f8fafc;border:1px solid var(--line);border-left:3px solid var(--primary);border-radius:6px;padding:7px 12px;font-family:var(--mono);font-size:13px;margin:6px 0;color:#0f172a}
+.step{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-bottom:1px dashed var(--line)}
+.step:last-child{border-bottom:none}
+.step .num{background:var(--soft);color:var(--primary);font-weight:700;font-size:15px;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.step b{color:var(--ink)}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13.5px}
+th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:var(--soft);color:var(--primary-d);font-weight:600}
+.tag{display:inline-block;border-radius:5px;padding:1px 8px;font-size:12px;font-weight:600}
+.tag.must{background:#dcfce7;color:#15803d}
+.tag.opt{background:#fef3c7;color:#b45309}
+.tag.rec{background:#dbeafe;color:#1d4ed8}
+.warnbox{background:#fffbeb;border-left:4px solid var(--warn);border-radius:8px;padding:14px 18px;margin:12px 0}
+.warnbox b{color:#b45309}
+.okbox{background:#f0fdf4;border-left:4px solid var(--ok);border-radius:8px;padding:14px 18px;margin:12px 0}
+.okbox b{color:#15803d}
+.qa{border:1px solid var(--line);border-radius:9px;margin:10px 0;overflow:hidden}
+.qa .q{background:#f8fafc;padding:11px 15px;font-weight:600;font-size:14px;color:var(--ink)}
+.qa .a{padding:12px 15px;font-size:14px;color:var(--ink2)}
+.filegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:12px 0}
+.filecard{border:1px solid var(--line);border-radius:10px;padding:13px 15px;background:#fcfdff}
+.filecard .fn{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--primary-d);margin-bottom:5px}
+.filecard .fd{font-size:12.5px;color:var(--ink3)}
+.foot{text-align:center;color:var(--ink3);font-size:12.5px;padding:20px 0}
+@media(max-width:600px){.hero{padding:22px}.card{padding:18px}.hero h1{font-size:22px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hero">
+    <h1>净像 · 使用说明书</h1>
+    <p>去水印 + 画质修复，纯本地运行，图片不上传。这份说明帮你搞清楚：用哪个版本、开哪个服务、出问题怎么办。</p>
+    <span class="badge">最后更新 2026-12-20</span>
+    <span class="badge">v3.12</span>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">1</span>我只想快速去水印 —— 不用看后面</h2>
+    <p>如果你只是想去掉自己图片/讲义上的水印，<b>完全不用启动任何服务</b>，双击这一个文件就行：</p>
+    <div class="path">02_HTML版\净像去水印_普通版_双击即用.html</div>
+    <p>上传图片 → 框住水印 → 点「开始修复」→ 预览确认 → 下载。四步完成，不联网、不安装。这份「普通版」已经能做 PDF 批量（框一次全页同步）。</p>
+    <div class="okbox"><b>结论：</b>普通用户到此为止就够了。下面第 2 节往后，是给要用「后端版」的人看的。</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">2</span>后端版是什么？要不要用？</h2>
+    <p>后端版 <span class="tag rec">进阶</span> 效果更强、功能更多（源头解析取原图、AI 修复、服务端批量、质量验证），代价是<b>要先启动本地服务</b>。它比普通版高两个等级。</p>
+    <table>
+      <tr><th>版本</th><th>文件</th><th>要启动服务吗</th><th>适合</th></tr>
+      <tr><td>普通版 <span class="tag must">推荐</span></td><td><code>净像去水印_普通版_双击即用.html</code></td><td>不用</td><td>绝大多数人</td></tr>
+      <tr><td>后端版</td><td><code>backend.html</code></td><td>要（见第 3 节）</td><td>追求更好效果、要源头解析</td></tr>
+      <tr><td>在线版</td><td><code>sixwateer.github.io/clear-water-print</code></td><td>不用</td><td>手机、临时用</td></tr>
+    </table>
+    <div class="warnbox"><b>注意：</b>后端版请打开 <code>backend.html</code>（纯英文名），不要打开中文名那个 <code>原始原型_对接后端版.html</code>——预览面板对中文文件名有缓存 bug，可能让你看到旧界面。</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">3</span>启动后端服务 —— 双击这一个文件</h2>
+    <p>所有启动脚本都集中放在 <code>启动服务\</code> 文件夹里了：</p>
+    <div class="filegrid">
+      <div class="filecard"><div class="fn">① 启动全部服务.bat</div><div class="fd">⭐ 日常就用这个。一次启动 8000 + 8001，已运行的服务会自动跳过，不重复启动。</div></div>
+      <div class="filecard"><div class="fn">② 只启动主后端.bat</div><div class="fd">只开 8000。普通修复/PDF/批量只需要它，源头解析用不上时可以省一个窗口。</div></div>
+      <div class="filecard"><div class="fn">③ 只启动源头解析.bat</div><div class="fd">只开 8001。仅当你用"粘贴链接取原图"时才需要。</div></div>
+      <div class="filecard"><div class="fn">④ 停止全部服务.bat</div><div class="fd">一键关掉 8000/8001 服务（也可以直接关对应的黑窗口）。</div></div>
+    </div>
+    <h3>启动后长这样</h3>
+    <p>双击「① 启动全部服务.bat」后，会弹出两个黑色命令行窗口，标题分别是「净像-主后端」和「净像-源头解析」。看到 <code>Uvicorn running on http://127.0.0.1:8000</code> 就是成功了。</p>
+    <h3>然后打开页面</h3>
+    <div class="path">02_HTML版\backend.html</div>
+    <p>看页面<b>右上角状态条</b>：</p>
+    <ul>
+      <li>显示「<b>融合就绪 · 3 个引擎可用</b>」→ 连上了，直接用</li>
+      <li>显示「<b>本地内核模式（后端未启动）</b>」→ <b>点一下那个状态条</b>就会重连（这是可点击的开关 ↻）</li>
+    </ul>
+    <div class="warnbox"><b>Python 提醒：</b>脚本用的是 <code>py -3</code>（Windows 官方 Python）。千万别用 WorkBuddy 自带的 3.13.12，它依赖损坏，服务看着开了其实用不了。脚本已经帮你选对了，不用管这条。</div>
+    <h3>备用方案：双击 bat 没反应？用命令行启动</h3>
+    <p>如果双击 bat 窗口一闪而过或没起来，在项目根目录按住 <code>Shift</code> + 右键 →「在此处打开 PowerShell 窗口」，粘贴：</p>
+    <div class="path">cd 05_后端引擎; py -3 -m uvicorn server:app --host 127.0.0.1 --port 8000</div>
+    <p>看到 <code>Uvicorn running on http://127.0.0.1:8000</code> 就成了。这个窗口别关，关了服务就停。要停服务按 <code>Ctrl+C</code>。</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">4</span>常见问题（都是真的踩过的坑）</h2>
+
+    <div class="qa"><div class="q">Q：服务开了，页面却说"后端未启动"/用不了？</div><div class="a">
+      大概率是<b>页面缓存的旧状态</b>。① 确认黑窗口里服务真的在跑；② 点右上角状态条重连；③ 还不行就把页面标签<b>关掉重开</b>（不是刷新，是关掉），并确认打开的是 <code>backend.html</code>。
+    </div></div>
+
+    <div class="qa"><div class="q">Q：修复完"效果对比"不见了？</div><div class="a">
+      单图修复后对比区会自动出现（可拖动中缝看前后）。如果没出现，多半还是旧缓存页面——关掉标签重开 <code>backend.html</code>。当前版本已修复这个曾出现过的问题。
+    </div></div>
+
+    <div class="qa"><div class="q">Q：启动脚本报"端口被占用"？</div><div class="a">
+      说明服务已经在跑了，不用重复启动。直接打开页面用即可。真要重启，先双击「④ 停止全部服务.bat」，再启动。
+    </div></div>
+
+    <div class="qa"><div class="q">Q：PDF 打开很慢 / 打不开？</div><div class="a">
+      大 PDF 拆页需要几秒到几十秒，手机上更慢。当前版本加了 20 秒超时和明确错误提示（不会再无限转圈）。建议单份 PDF 别太大，或用电脑处理。
+    </div></div>
+
+    <div class="qa"><div class="q">Q：源头解析（粘贴链接）失败？</div><div class="a">
+      小红书 2026 年强制登录，匿名解析经常拿不到数据。需要配置第三方 API key（云音工坊）才能稳定用；普通去水印功能不受影响。详见 <code>06_素材与示例\parse-video-service\README.md</code>。
+    </div></div>
+
+    <div class="qa"><div class="q">Q：手机在线版效果没电脑好？</div><div class="a">
+      之前是在线版没同步最新代码（落后 14 个版本），已修复并推送。GitHub Pages 有约 1 分钟缓存，强刷或关掉重开即可。
+    </div></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="n">5</span>合规提醒</h2>
+    <p>本工具<b>仅用于处理你有权处理的自有内容</b>（自己拍的、自己发布的内容）。去除水印不等于获得版权，请勿用于去除他人作品署名或平台标识。各版本页面内都有授权确认勾选。</p>
+  </div>
+
+  <div class="foot">净像 Watermark Studio · 纯本地运行 · 图片不上传 · 说明书 v1.0</div>
+
+</div>
+</body>
+</html>
