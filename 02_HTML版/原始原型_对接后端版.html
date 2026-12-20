@@ -158,6 +158,14 @@ select.select:focus{border-color:var(--primary)}
 .pdf-result .pdf-stat{font-size:12px;color:var(--ink-2);line-height:1.8}
 .pdf-result .pdf-err{font-size:11px;color:#c0392b;line-height:1.6;margin-top:6px}
 .pdf-actions{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+/* v3.0 效果验证 + 可追踪错误 */
+.verify-toggle{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2);margin-top:10px;cursor:pointer}
+.quality-box{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:12px;color:var(--ink-2);line-height:1.7;max-height:220px;overflow:auto}
+.quality-box .q-pass{color:var(--status-success,#1a7f5a)}
+.quality-box .q-warn{color:var(--status-warning,#b8860b)}
+.quality-box .q-bad{color:var(--status-danger,#c0392b)}
+.trace-box{margin-top:10px;padding:10px 12px;border-left:3px solid var(--status-warning,#b8860b);background:#FFF9ED;border-radius:6px;font-size:11px;color:var(--ink-2);line-height:1.7;word-break:break-all}
+.trace-box b{color:var(--ink)}
 .prompt-intent{margin-top:9px;padding:9px 11px;background:rgba(15,158,142,.07);border-left:3px solid var(--primary);border-radius:7px;font-size:11.5px;color:var(--primary-dark);line-height:1.6}
 .prompt-note{margin-top:7px;font-size:10.5px;color:var(--ink-3)}
 .result-meta{margin:0 22px 14px;padding:10px 13px;background:rgba(15,158,142,.06);border-radius:9px;font-size:11.5px;color:var(--ink-2);line-height:1.7}
@@ -388,11 +396,14 @@ footer .disc{max-width:620px;margin:0 auto 8px;line-height:1.7}
           <h4>PDF 多页去水印完成</h4>
           <div class="pdf-stat" id="pdfStat"></div>
           <div class="pdf-err" id="pdfErr"></div>
+          <label class="verify-toggle"><input type="checkbox" id="verifyCheck">效果验证（逐页检查框内变化/框外不变/笔画保真，ZIP 附 manifest）</label>
+          <div class="quality-box" id="qualityBox" style="display:none"></div>
           <div class="pdf-actions">
             <button class="btn-primary" style="width:auto;padding:12px 26px" onclick="downloadPdf()">下载修复后的 PDF</button>
             <button class="btn-ghost" style="padding:12px 22px" onclick="downloadPdfZip()">下载逐页 PNG（ZIP）</button>
           </div>
         </div>
+        <div class="trace-box" id="traceBox" style="display:none"></div>
       </div>
     </div>
   </section>
@@ -1397,6 +1408,36 @@ async function callBackend(){
    prefer_engine=source，不传 file/rects；成功后直接展示平台原图。
    ============================================================ */
 let B_SOURCE_URL=null, B_PDF=null;
+/* v3.0：展示后端返回的可追踪错误（stage/platform/retryable/hint） */
+function showTrace(f, msg, httpStatus){
+  const box=$('traceBox');if(!box)return;
+  if(!f){box.style.display='none';return}
+  const d=f.details||{};
+  const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const rows=[];
+  rows.push(`<b>失败原因</b>：${esc(f.reason||msg||'')}`);
+  rows.push(`<b>阶段</b>：${esc(d.stage||'—')}　<b>平台</b>：${esc(d.platform||'—')}　<b>可重试</b>：${d.retryable?'是':'否'}`);
+  if(d.kind)rows.push(`<b>类型</b>：${esc(d.kind)}　<b>主机</b>：${esc(d.host||'—')}`);
+  if(d.hint)rows.push(`<b>建议</b>：${esc(d.hint)}`);
+  rows.push(`<b>HTTP</b>：${httpStatus||'—'}`);
+  box.innerHTML=rows.join('<br>');
+  box.style.display='block';
+}
+function clearTrace(){const b=$('traceBox');if(b){b.style.display='none';b.innerHTML=''}}
+
+/* v3.0：渲染 PDF 逐页效果验证（X-Pdf-Quality 响应头） */
+function renderQuality(jsonStr, enabled){
+  const box=$('qualityBox');if(!box)return;
+  if(!enabled){box.style.display='none';box.innerHTML='';return}
+  let arr=[];try{arr=JSON.parse(jsonStr||'[]')}catch{}
+  if(!arr.length){box.style.display='none';box.innerHTML='';return}
+  const pass=arr.filter(q=>q.verdict==='pass').length;
+  const cls=v=>v==='pass'?'q-pass':(v&&v.indexOf('violated')>=0||v==='stroke_damaged'?'q-bad':'q-warn');
+  const rows=arr.map(q=>`<div class="${cls(q.verdict)}">第 ${q.page} 页 · ${q.verdict||'—'} · 框内变化 ${q.changed_in_box||0} · 框外改动 ${q.changed_outside_box||0} · 笔画保真 ${q.stroke_preserved?'是':'否'}</div>`);
+  box.innerHTML=`<div style="font-weight:500;margin-bottom:6px">效果验证：${pass}/${arr.length} 页通过（框外零改动 + 笔画保真 + 框内生效）</div>`+rows.join('');
+  box.style.display='block';
+}
+
 async function parseSourceFromUrl(){
   const url=($('sourceUrl').value||'').trim();
   if(!/^https?:\/\//i.test(url)){toast('请粘贴完整的 http(s) 分享链接');return}
@@ -1416,16 +1457,20 @@ async function parseSourceFromUrl(){
     fd.append('face',String(B.face));
     const resp=await fetch(`${CONFIG.apiBase}/api/v2/process`,{method:'POST',body:fd});
     if(!resp.ok){
-      let msg='';
+      let msg='', traceInfo=null;
       try{
         const j=await resp.json();
         msg=j.error||j.detail||'';
-        // 从 trace 里取引擎失败的具体原因（源头解析服务不可达等）
-        if(!msg&&Array.isArray(j.trace)){
+        // v3.0：从 trace 里取引擎失败的完整可追踪信息（stage/platform/retryable/hint）
+        if(Array.isArray(j.trace)){
           const f=[...j.trace].reverse().find(t=>t.event==='engine.failed'&&t.reason);
-          if(f)msg=f.reason;
+          if(f){
+            if(!msg)msg=f.reason;
+            traceInfo=f;
+          }
         }
       }catch{}
+      showTrace(traceInfo, msg, resp.status);
       throw new Error(msg||`HTTP ${resp.status}`);
     }
     const blob=await resp.blob();
@@ -1437,6 +1482,7 @@ async function parseSourceFromUrl(){
     $('imgBefore').removeAttribute('src');
     $('imgBefore').style.clipPath='none';
     $('handle').style.display='none';
+    clearTrace();
     $('resultMeta').innerHTML='<b>引擎A · 源头解析</b>：已从分享链接取回平台原图（无损）　<b>处理约束：</b>源头替换，非像素修复';
     $('imgActions').querySelector('[onclick="downloadResult()"]').style.display='none';
     $('compare').classList.add('active');setFlow(4);
@@ -1470,26 +1516,36 @@ async function handlePdf(file){
     const fd=new FormData();
     fd.append('file',file);
     fd.append('rects','');                       // 逐页自动定位右下浅灰水印
-    fd.append('framework',B.framework==='prompt'?'faint_white':B.framework);
+    // PDF 批量默认走 faint_white：白纸浅灰水印场景阈值分离，深墨笔画零损伤；
+    // 用户显式选了 faint/texture 等其他框架时尊重其选择。
+    var pdfFw=(B.framework==='prompt'||B.framework==='smart')?'faint_white':B.framework;
+    fd.append('framework',pdfFw);
     fd.append('strength',String(B.strength));
-    fd.append('enhance',String(B.enhance));
+    // PDF 浅灰水印场景强制关锐化：enhance 会遍历整框污染深墨笔画边缘
+    // （与后端 /batch/pdf 的 enhance 默认 false 一致，避免"白纸浅灰"误伤）。
+    fd.append('enhance','false');
     fd.append('face',String(B.face));
     fd.append('authorized','true');
     fd.append('prefer_engine','auto');
     fd.append('dpi','150');
     fd.append('format','zip');                   // ZIP 便于下载；PDF 用另一函数再取
     fd.append('strict_box','true');
+    const doVerify=$('verifyCheck')&&$('verifyCheck').checked;
+    if(doVerify)fd.append('verify','true');      // v3.0 效果验证
     const resp=await fetch(`${CONFIG.apiBase}/api/v2/batch/pdf`,{method:'POST',body:fd});
     if(!resp.ok){let msg='';try{msg=(await resp.json()).error||''}catch{}throw new Error(msg||`HTTP ${resp.status}`)}
     const blob=await resp.blob();
     B_PDF={zip:blob,pdf:null,pages:resp.headers.get('X-Pdf-Pages')||'?',
            ok:resp.headers.get('X-Succeeded')||'?',failed:resp.headers.get('X-Failed')||'0',
-           errors:resp.headers.get('X-Pdf-Errors')||'[]',name:file.name};
+           errors:resp.headers.get('X-Pdf-Errors')||'[]',
+           quality:resp.headers.get('X-Pdf-Quality')||'[]',name:file.name};
     $('pdfStat').innerHTML=`<b>共 ${B_PDF.pages} 页</b> · 成功 ${B_PDF.ok} 页 · 失败 ${B_PDF.failed} 页 · 框架 ${escFramework(fd)}`;
     try{
       const errs=JSON.parse(B_PDF.errors);
       if(Array.isArray(errs)&&errs.length)$('pdfErr').textContent='失败页：'+errs.map(e=>`第${e.page}页 ${e.error&&e.error.message||''}`).join('；');
     }catch{}
+    // v3.0：展示逐页效果验证结果
+    renderQuality(B_PDF.quality, doVerify);
     setFlow(4);toast(`PDF 处理完成 · ${B_PDF.ok}/${B_PDF.pages} 页`);
   }catch(err){
     console.warn('PDF 处理失败',err);
@@ -1612,6 +1668,7 @@ function resetAll(){
   $('compareBox').style.display='block';$('handle').style.display='';
   const dr=$('imgActions').querySelector('[onclick="downloadResult()"]');if(dr)dr.style.display='';
   clearDetect();$('resultMeta').innerHTML='';
+  clearTrace();const qb=$('qualityBox');if(qb){qb.style.display='none';qb.innerHTML=''}
   setFlow(1);checkReady();window.scrollTo({top:0,behavior:'smooth'});
 }
 let toastTimer;

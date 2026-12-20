@@ -18,7 +18,7 @@ const HTML = path.join(ROOT, '02_HTML版/原始原型_对接后端版.html');
 const html = fs.readFileSync(HTML, 'utf8');
 const m = html.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(m, '未找到页面脚本');
-const code = m[1] + '\n;globalThis.__B=B;globalThis.__FW=FRAMEWORKS;globalThis.__parseSource=parseSourceFromUrl;globalThis.__handlePdf=handlePdf;';
+const code = m[1] + '\n;globalThis.__B=B;globalThis.__FW=FRAMEWORKS;globalThis.__parseSource=parseSourceFromUrl;globalThis.__handlePdf=handlePdf;globalThis.__showTrace=showTrace;';
 
 let pass = 0, fail = 0;
 function ok(name, cond, msg) {
@@ -69,7 +69,16 @@ function buildContext() {
           { kind: 'source', available: true }, { kind: 'opencv', available: true }
         ] }), headers: { get() { return null; } } };
       }
-      return { ok: true, blob: async () => 'BLOB', json: async () => ({}), headers: { get() { return null; } } };
+      const respHeaders = {
+        'X-Pdf-Pages': '2', 'X-Succeeded': '2', 'X-Failed': '0',
+        'X-Pdf-Errors': '[]',
+        'X-Pdf-Quality': JSON.stringify([
+          { page: 1, verdict: 'pass', changed_in_box: 100, changed_outside_box: 0, stroke_preserved: true },
+          { page: 2, verdict: 'pass', changed_in_box: 120, changed_outside_box: 0, stroke_preserved: true }
+        ])
+      };
+      return { ok: true, blob: async () => 'BLOB', json: async () => ({}),
+               headers: { get(k) { return respHeaders[k] || null; } } };
     }
   };
   vm.createContext(sandbox);
@@ -131,6 +140,27 @@ function buildContext() {
     ok('PDF：rects 留空走逐页自动定位', pdf.fd.rects === '');
     ok('PDF：authorized=true', pdf.fd.authorized === 'true');
   }
+
+  // 6) v3.0：verify 开关 → FormData 带 verify=true + 质量展示
+  calls.length = 0;
+  doc.getElementById('authCheck').checked = true;
+  doc.getElementById('verifyCheck').checked = true;
+  ctx.__B.framework = 'faint_white';
+  await ctx.__handlePdf({ name: 'notes.pdf', type: 'application/pdf' });
+  const pdfV = calls.find(c => /\/api\/v2\/batch\/pdf$/.test(c.url));
+  ok('PDF：勾选效果验证时带 verify=true', !!(pdfV && pdfV.fd.verify === 'true'),
+     pdfV ? JSON.stringify(pdfV.fd) : 'no call');
+  ok('PDF：质量结果渲染到 qualityBox',
+     /2\/2 页通过/.test(doc.getElementById('qualityBox').innerHTML),
+     doc.getElementById('qualityBox').innerHTML.slice(0, 120));
+
+  // 7) v3.0：可追踪错误展示
+  ctx.__showTrace({ reason: '分享链接协议不支持（javascript）',
+                    details: { stage: 'validate', platform: 'unknown', retryable: false,
+                               kind: 'invalid_input', hint: '仅接受 http/https' } }, '', 422);
+  const tb = doc.getElementById('traceBox').innerHTML;
+  ok('源头解析：可追踪错误展示 stage/platform/retryable/hint',
+     /validate/.test(tb) && /invalid_input/.test(tb) && /仅接受 http\/https/.test(tb), tb.slice(0, 160));
 
   console.log(`\n合计 ${pass + fail} 项，PASS ${pass}，FAIL ${fail}`);
   process.exit(fail ? 1 : 0);
