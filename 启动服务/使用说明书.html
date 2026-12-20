@@ -100,6 +100,16 @@ th{background:var(--soft);color:var(--primary-d);font-weight:600}
       <li>显示「<b>本地内核模式（后端未启动）</b>」→ <b>点一下那个状态条</b>就会重连（这是可点击的开关 ↻）</li>
     </ul>
     <div class="warnbox"><b>Python 提醒：</b>脚本用的是 <code>py -3</code>（Windows 官方 Python）。千万别用 WorkBuddy 自带的 3.13.12，它依赖损坏，服务看着开了其实用不了。脚本已经帮你选对了，不用管这条。</div>
+    <h3>AI 智能修复（LaMa）— 后端版专属</h3>
+    <p>后端版新增「AI 智能修复（LaMa）」框架，用 AI 模型重建背景，适合<strong>极浅半透明水印</strong>（比如小红书那种浅灰角标+账号行，普通算法去不干净的）。</p>
+    <ul>
+      <li>模型在 <code>05_后端引擎\models\lama_512_int8.onnx</code>（约 59MB）。换电脑/新装时双击本目录「⑤ 下载LaMa模型.bat」一键补下</li>
+      <li>零 torch 依赖，用已有的 onnxruntime CPU 跑，单张约 7 秒</li>
+      <li>用法：上传图 → 框住水印（框尽量贴紧水印）→ 框架选「AI 智能修复（LaMa）」→ 修复</li>
+      <li>检查模型状态：浏览器打开 <code>http://127.0.0.1:8000/api/v2/lama/status</code>，<code>available:true</code> 即就绪</li>
+    </ul>
+    <div class="warnbox"><b>注意：</b>LaMa 对"紧贴水印的框"效果最好。框太大（框进大片空白纸面）会产生烧焦痕迹。另外极浅水印（水印只比纸面暗几个灰度级）任何算法都难以 100% 无痕，LaMa 能大幅淡化但不保证完全消失。</div>
+
     <h3>备用方案：双击 bat 没反应？用命令行启动</h3>
     <p>如果双击 bat 窗口一闪而过或没起来，在项目根目录按住 <code>Shift</code> + 右键 →「在此处打开 PowerShell 窗口」，粘贴：</p>
     <div class="path">cd 05_后端引擎; py -3 -m uvicorn server:app --host 127.0.0.1 --port 8000</div>

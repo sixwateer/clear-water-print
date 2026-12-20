@@ -337,6 +337,7 @@ footer .disc{max-width:620px;margin:0 auto 8px;line-height:1.7}
           <button class="fw-item" data-key="average" onclick="setFramework('average')">快速填充<span>最快</span></button>
           <button class="fw-item" data-key="faint" onclick="setFramework('faint')">浅灰水印<span>保笔画</span></button>
           <button class="fw-item" data-key="faint_white" onclick="setFramework('faint_white')">白纸浅灰<span>强去除</span></button>
+          <button class="fw-item" data-key="lama_ai" onclick="setFramework('lama_ai')">AI 智能修复<span>浅水印/需模型</span></button>
           <button class="fw-item" data-key="prompt" onclick="setFramework('prompt')">提示词引导<span>按描述</span></button>
         </div>
         <div class="fw-desc" id="fwDesc">智能扩散：依据框外背景颜色向内推算，纯色/渐变背景近乎无痕</div>
@@ -1208,6 +1209,7 @@ const FRAMEWORKS={
   average:{label:'快速填充',desc:'快速填充：取边缘平均色平铺，适合面积很小、背景单一的目标'},
   faint:{label:'浅灰水印',desc:'浅灰水印：只淡化 d∈[3,55] 的浅灰带，深墨笔画逐字节保留（白纸/浅底）'},
   faint_white:{label:'白纸浅灰强去除',desc:'白纸浅灰：把 gray≥210 的浅灰水印拉回纸面纯白，深墨数字/笔画零损伤（仅纯白背景）'},
+  lama_ai:{label:'AI 智能修复（LaMa）',desc:'AI 智能修复：LaMa 模型重建背景，适合极浅半透明水印（如小红书浅灰角标）；需后端已下载模型，单张约 7 秒'},
   prompt:{label:'提示词引导',desc:'提示词引导：按你输入的描述自动选择框架；未写提示词时用智能扩散'}
 };
 const PROMPT_RULES=[
@@ -1416,6 +1418,19 @@ async function callBackend(){
   ]));
   const sel=$('engine').value;
   const prefer=(sel==='smart'||sel==='auto')?'auto':sel;
+  // AI 智能修复（LaMa）：走独立端点，用模型重建背景，适合极浅半透明水印。
+  if(B.framework==='lama_ai'){
+    const ld=new FormData();
+    ld.append('file',B.file);
+    ld.append('rects',JSON.stringify(rects));
+    ld.append('mask_mode','local-contrast');
+    ld.append('authorized',String(B.authorized));
+    const lresp=await fetch(`${CONFIG.apiBase}/api/v2/lama/inpaint`,{method:'POST',body:ld});
+    if(!lresp.ok){let m='';try{m=(await lresp.json()).error||''}catch{}throw new Error(m||'LaMa 修复失败（模型可能未就绪）')}
+    const lblob=await lresp.blob();
+    return {url:URL.createObjectURL(lblob),framework:'lama_ai',engine:'lama_onnx',
+            strict:'true',effect:'inpaint',elapsed:lresp.headers.get('X-Elapsed-Ms')||''};
+  }
   const fd=new FormData();
   fd.append('file',B.file);
   if(polygons.length){

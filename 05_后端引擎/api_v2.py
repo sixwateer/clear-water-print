@@ -1286,3 +1286,61 @@ async def process_fusion_json(
 def get_task(task_id: str):
     """查询任务状态（内存存储，进程重启后清空）。"""
     return _TASKS.get(task_id, {"error": "task not found"})
+
+
+@router.post("/lama/inpaint")
+async def lama_inpaint(
+    file: UploadFile = File(...),
+    rects: str = Form(""),
+    mask_mode: str = Form("local-contrast"),
+    authorized: bool = Form(False),
+):
+    """LaMA AI 修复（ONNX/CPU，零 torch 依赖）。
+
+    走独立端点，不进编排器，避免影响既有引擎链。模型首次需下载 62MB。
+    mask_mode: local-contrast（浅灰半透明水印，默认）| stroke（亮笔画）。
+    """
+    if not authorized:
+        return JSONResponse({"error": "需要先确认授权"}, status_code=403)
+    parsed, err = _parse_rects(rects)
+    if err or not parsed:
+        return JSONResponse({"error": err or "rects 不能为空"}, status_code=400)
+    try:
+        from engines.lama_onnx_engine import LamaOnnxEngine
+        eng = LamaOnnxEngine()
+        if not eng.available:
+            return JSONResponse({"error": eng.error or "LaMA ONNX 不可用（模型/依赖缺失）"}, status_code=503)
+        raw = await file.read()
+        image = Image.open(io.BytesIO(raw)).convert("RGB")
+        result = await run_in_threadpool(eng.inpaint, image, parsed, mask_mode=mask_mode)
+        buf = io.BytesIO()
+        result.image.save(buf, "PNG")
+        return Response(
+            content=buf.getvalue(), media_type="image/png",
+            headers={
+                "X-Engine-Used": "lama_onnx",
+                "X-Elapsed-Ms": str(round(result.elapsed_ms, 1)),
+                "X-Mask-Pixels": str(result.meta.get("mask_pixels", 0)),
+                "Access-Control-Expose-Headers": "X-Engine-Used,X-Elapsed-Ms,X-Mask-Pixels",
+            },
+        )
+    except Exception as e:
+        return JSONResponse({"error": f"{type(e).__name__}: {e}"}, status_code=500)
+
+
+@router.get("/lama/status")
+def lama_status():
+    """LaMA ONNX 引擎状态（模型是否存在、依赖是否就绪）。"""
+    try:
+        from engines.lama_onnx_engine import LamaOnnxEngine, _MODEL_FILE
+        eng = LamaOnnxEngine()
+        return {
+            "available": eng.available,
+            "model": str(_MODEL_FILE),
+            "model_exists": _MODEL_FILE.exists(),
+            "model_bytes": _MODEL_FILE.stat().st_size if _MODEL_FILE.exists() else 0,
+            "error": eng.error,
+            "label": eng.label,
+        }
+    except Exception as e:
+        return {"available": False, "error": f"{type(e).__name__}: {e}"}
