@@ -1668,6 +1668,7 @@ async function callBackendBatch(){
       }catch{}
     }
     setFlow(4);toast(`批量完成 · ${okN}/${n} 张`);
+    $('batchImgResult').scrollIntoView({behavior:'smooth',block:'center'});
   }catch(err){
     console.warn('批量处理失败',err);
     $('batchImgStat').textContent='批量处理失败';
