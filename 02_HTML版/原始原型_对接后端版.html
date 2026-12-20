@@ -172,7 +172,10 @@ select.select:focus{border-color:var(--primary)}
 .result-meta b{color:var(--primary-dark)}
 
 /* 服务状态指示 */
-.server-status{display:flex;align-items:center;gap:6px;font-size:11.5px;padding:5px 10px;border-radius:20px;font-weight:500}
+.server-status{display:flex;align-items:center;gap:6px;font-size:11.5px;padding:5px 10px;border-radius:20px;font-weight:500;cursor:pointer;user-select:none;transition:filter .15s,transform .15s}
+.server-status:hover{filter:brightness(.95);transform:translateY(-1px)}
+.server-status:active{transform:translateY(0)}
+.server-status .refresh-ico{opacity:.7;font-size:12px;margin-left:1px}
 .server-status .sdot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
 .server-status.checking{background:#EEF1F5;color:var(--ink-3)}
 .server-status.checking .sdot{background:#B4B2A9}
@@ -269,7 +272,7 @@ footer .disc{max-width:620px;margin:0 auto 8px;line-height:1.7}
           <div class="upload-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>
           <h3>拖拽图片 / PDF 到这里，或点击上传</h3>
           <p><span class="browse">选择文件</span> · 支持 JPG / PNG / WEBP / PDF 多页</p>
-          <div class="file-types">建议单张 ≤ 20MB · 图片走本地内核，PDF 与源头解析走后端</div>
+          <div class="file-types">建议单张 ≤ 20MB · 图片/PDF/源头解析均走后端引擎（右上角状态可点击重连）</div>
           <input type="file" id="fileInput" accept="image/*,application/pdf" multiple hidden>
           <div class="drop-divider">或粘贴分享链接（源头解析）</div>
           <div class="source-zone" onclick="event.stopPropagation()">
@@ -302,7 +305,7 @@ footer .disc{max-width:620px;margin:0 auto 8px;line-height:1.7}
     <div class="card">
       <div class="card-head">
         <div class="card-title"><span class="step-num">2</span>处理设置</div>
-        <div id="serverStatus" class="server-status checking"><span class="sdot"></span><span id="serverStatusText">检测服务中…</span></div>
+        <div id="serverStatus" class="server-status checking" title="点击重新检测后端服务" onclick="refreshServer()"><span class="sdot"></span><span id="serverStatusText">检测服务中…</span><span class="refresh-ico">↻</span></div>
       </div>
       <div class="panel-section">
         <div class="panel-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 2 15H2a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 3.6 9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6h.1A1.7 1.7 0 0 0 10.3 3V3a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 3.6"/></svg>修复引擎</div>
@@ -1780,6 +1783,20 @@ async function checkServer(){
     B.serverOnline=false;
     el.className='server-status offline';
     txt.textContent='本地内核模式（后端未启动）';
+  }
+}
+// 后端引擎开关：点击状态条立即重新检测。开了服务后点一下就连上，无需刷新页面。
+async function refreshServer(){
+  const el=$('serverStatus'),txt=$('serverStatusText'),ico=el.querySelector('.refresh-ico');
+  el.className='server-status checking';txt.textContent='正在检测后端服务…';
+  if(ico)ico.textContent='◌';
+  await checkServer();
+  if(ico)ico.textContent='↻';
+  if(B.serverOnline){
+    const n=B.engines.filter(e=>e.available).length;
+    toast(`后端引擎已连接 · ${n} 个引擎可用 · 可以开始修复`);
+  }else{
+    toast('后端未连接：请先启动服务（根目录"启动完整服务.bat"），再点这里');
   }
 }
 function setFlow(n){
