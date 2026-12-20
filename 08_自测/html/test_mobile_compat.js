@@ -212,7 +212,7 @@ async function runCase(id, title, fn) {
   });
 
   // ---- 3/5/6. PDF 空 arrayBuffer 兜底 + MAX_SIDE + run ----
-  await runCase('M3M5M6', '删除 File.arrayBuffer 后 PDF 拆 10 页；MAX_SIDE<=1800；批量 run', async () => {
+  await runCase('M3M5M6', '删除 File.arrayBuffer 后 PDF 拆 10 页；MAX_SIDE<=2200；批量 run', async () => {
     const pdfB64 = fs.readFileSync(PDF).toString('base64');
     const env = await page.evaluate(() => ({
       innerWidth: window.innerWidth, innerHeight: window.innerHeight,
@@ -234,7 +234,7 @@ async function runCase(id, title, fn) {
       const count = await window.__JXB.loadImageList([f]);
       const expectedMaxSide = ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
         Math.min(window.innerWidth || 9999, window.innerHeight || 9999) < 700 ||
-        (navigator.deviceMemory && navigator.deviceMemory <= 4)) ? 1800 : 2600;
+        (navigator.deviceMemory && navigator.deviceMemory <= 4)) ? 2200 : 2600;
       const pages = window.__JXB.state.pages.map(p => ({ w: p.w, h: p.h, name: p.name }));
       Blob.prototype.arrayBuffer = orig;
       return { before, after, restored: typeof File.prototype.arrayBuffer, count, expectedMaxSide, pages,
@@ -245,8 +245,8 @@ async function runCase(id, title, fn) {
     ok(load.after.instance === 'undefined', 'f.arrayBuffer 未消失，FileReader 兜底未被触发：' + JSON.stringify(load.after));
     ok(load.restored === 'function', 'Blob.prototype.arrayBuffer 未恢复');
     ok(load.count === 10, 'PDF 拆页数不是 10：' + load.count);
-    ok(load.expectedMaxSide === 1800, '窄视口下 MAX_SIDE 期望值不是 1800：' + load.expectedMaxSide);
-    ok(load.maxSideObserved <= 1800, '拆页最长边超过 1800：' + load.maxSideObserved);
+    ok(load.expectedMaxSide === 2200, '窄视口下 MAX_SIDE 期望值不是 2200：' + load.expectedMaxSide);
+    ok(load.maxSideObserved <= 2200, '拆页最长边超过 2200：' + load.maxSideObserved);
 
     const run = await page.evaluate(async () => {
       document.getElementById('authCheck').checked = true;
@@ -260,8 +260,8 @@ async function runCase(id, title, fn) {
     ok(run.ok === 10, '批量成功页不是 10：' + run.ok);
     ok(run.reportedMs > 0, '批量耗时未记录');
 
-    // 10 页夹具原始页面仅 595x842pt，MAX_SIDE=1800/2600 都会命中 scale=2，无法区分。
-    // 用 pdf-lib 在内存中造一张 1200x1600pt 的大页：1800 档应得到 1350x1800，2600 档会得到 1950x2600。
+    // 10 页夹具原始页面仅 595x842pt，MAX_SIDE=2200/2600 都会命中 scale=2，无法区分。
+    // 用 pdf-lib 在内存中造一张 1200x1600pt 的大页：2200 档应得到 1650x2200，2600 档会得到 1950x2600。
     const probe = await page.evaluate(async () => {
       const doc = await PDFLib.PDFDocument.create();
       doc.addPage([1200, 1600]);
@@ -272,8 +272,8 @@ async function runCase(id, title, fn) {
       const p = window.__JXB.state.pages[0];
       return { w: p.w, h: p.h, maxSide: Math.max(p.w, p.h) };
     });
-    ok(probe.maxSide <= 1800, '大页探针拆页超过 1800：' + JSON.stringify(probe));
-    ok(probe.maxSide >= 1700, '大页探针未触发降档缩放（疑似仍为 2600 档）：' + JSON.stringify(probe));
+    ok(probe.maxSide <= 2200, '大页探针拆页超过 2200：' + JSON.stringify(probe));
+    ok(probe.maxSide >= 2100, '大页探针未触发降档缩放（疑似仍为 2600 档）：' + JSON.stringify(probe));
     return { env, load: Object.assign({}, load, { pages: load.pages.slice(0, 2).concat([{ note: '共10页，仅列前2页' }]) }),
       run, probe, pageErrors: pageErrors.slice(), consoleErrors: consoleErrors.slice() };
   });
@@ -304,7 +304,7 @@ async function runCase(id, title, fn) {
       '桌面 Chrome 的 390px + hasTouch 模拟不等同于 QQ 浏览器 X5 真机；',
       '真实下载未落盘，验证的是 <a download> 的属性、DOM 挂载与 revoke 行为；',
       'CDP 合成触摸用于页面滚动断言，合成 TouchEvent 用于 defaultPrevented 与状态复位断言。',
-      '10 页夹具原始页仅 595x842pt，1800/2600 两档都会命中 scale=2；另用内存生成的 1200x1600pt 大页探针验证窄视口降档确实生效（实测 1350x1800）。'
+      '10 页夹具原始页仅 595x842pt，2200/2600 两档都会命中 scale=2；另用内存生成的 1200x1600pt 大页探针验证窄视口降档确实生效（实测 1650x2200）。'
     ]
   };
   fs.writeFileSync(OUT, JSON.stringify(report, null, 2), 'utf8');

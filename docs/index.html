@@ -406,6 +406,7 @@ body.mode-batch #btnProcess{display:none}
         <select class="select" id="mode">
           <option value="smart">智能修复（推荐）· 适合纯色/渐变背景</option>
           <option value="faint">浅灰淡水印（保数字）· 适合手写笔记 / 平台浅灰角标</option>
+          <option value="faint_white">白纸浅灰强去除 · 淡影去不净时用（保深墨笔画）</option>
           <option value="lama">AI 修复（LaMa）· 深度学习 · 需联网下载模型</option>
           <option value="average">快速填充 · 适合小面积水印</option>
           <option value="texture">纹理平移 · 适合重复纹理背景</option>
@@ -534,6 +535,7 @@ const CONFIG = {
   strengthLabel: { 1: '快速', 2: '标准', 3: '精细' },
   modeDesc: {
     faint:  '浅灰淡水印专用：只提亮浅灰带，深色手写数字/下标逐像素保留；适合小红书等平台浅灰角标。',
+    faint_white:  '白纸浅灰强去除：把 gray≥210 的浅灰水印整体拉回纸面纯白，深墨数字/笔画零损伤；仅用于纯白背景。若「浅灰淡水印」尚有淡影，选此项。',
     lama:   '用 LaMa 深度学习模型重建背景，适合复杂纹理/照片水印；首次使用需联网下载模型（约 62~107MB）。',
     smart:   '像“补齐拼图”一样，根据水印四周的颜色向内推算，最适合纯色、渐变或柔和背景。',
     average: '直接取边缘颜色平铺填充，速度最快，适合面积很小、背景单一的水印；纯色浅底上的角标、细字标识用它最干净。',
@@ -882,7 +884,7 @@ function up(e){
   S.cur=null;draw();checkReady();
 }
 stage.addEventListener('mousedown',down);stage.addEventListener('mousemove',move);window.addEventListener('mouseup',up);
-stage.addEventListener('touchstart',down,{passive:false});stage.addEventListener('touchmove',move,{passive:false});window.addEventListener('touchend',up);
+stage.addEventListener('touchstart',down,{passive:false});stage.addEventListener('touchmove',move,{passive:false});window.addEventListener('touchend',up);window.addEventListener('touchcancel',up);
 
 $('toolRect').onclick=()=>{
   lineState.tool='rect';lineState.active=false;lineState.pts=[];lineState.sel=null;lineState.act=null;
@@ -961,6 +963,16 @@ function repair(){
   const imgData=cx.getImageData(0,0,c.width,c.height);
   const data=imgData.data,W=c.width,H=c.height;
 
+  // faint / faint_white：与批量同口径，只动浅灰带，深墨笔画逐字节保留
+  if((S.mode==='faint'||S.mode==='faint_white') && window.__JX_FAINT__ && S.rects.length){
+    var fe=window.__JX_FAINT__;
+    var rectsPx=S.rects.map(function(r){return{x:Math.round(r.x/S.scale),y:Math.round(r.y/S.scale),
+      w:Math.round(r.w/S.scale),h:Math.round(r.h/S.scale)}});
+    fe.applyToImageData(imgData,rectsPx,S.mode==='faint_white'?'white':undefined);
+    cx.putImageData(imgData,0,0);
+    // faint 模式专为浅灰水印设计，只处理矩形框；线条轮廓请用智能修复模式。
+    return c;
+  }
   const touched=[];   // 记录实际修复区（含外扩），锐化只作用于这些区域，保证框外像素不变
   S.rects.forEach(r=>{
     // 画布坐标 -> 原图坐标
@@ -1656,17 +1668,34 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     _idbPromise.catch(function () { _idbPromise = null; });
     return _idbPromise;
   }
+  function cacheDelete(url) {
+    try { delete MEMCACHE[url]; } catch (e) {}
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction('models', 'readwrite');
+          tx.objectStore('models').delete(url);
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { resolve(); };
+          tx.onabort = function () { resolve(); };
+        } catch (e) { resolve(); }
+      });
+    }).catch(function () {});
+  }
   function cacheGet(url) {
     return idbOpen().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction('models', 'readonly');
         var req = tx.objectStore('models').get(url);
-        req.onsuccess = function () { var rec = req.result; resolve(rec && rec.bytes ? rec.bytes : null); };
+        req.onsuccess = function () { resolve(req.result || null); };
         req.onerror = function () { reject(req.error); };
       });
-    }).catch(function () { return MEMCACHE[url] || null; });
+    }).catch(function () {
+      return MEMCACHE[url] ? { bytes: MEMCACHE[url], sha256: '' } : null;
+    });
   }
   function cachePut(url, bytes, sha) {
+    MEMCACHE[url] = bytes;
     return idbOpen().then(function (db) {
       return new Promise(function (resolve, reject) {
         try {
@@ -1677,7 +1706,21 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           tx.onabort = function () { reject(tx.error || new Error('idb-put-aborted')); };
         } catch (e) { reject(e); }
       });
-    }).catch(function () { MEMCACHE[url] = bytes; });
+    }).catch(function () {});
+  }
+  // 缓存自校验：命中时按预期大小容差 + 存储的 sha256 双重检查，
+  // 任一不符即删除坏缓存并返回 null，让上层重新下载（修复"截断下载永久缓存"）。
+  function cacheValid(rec, variant) {
+    if (!rec || !rec.bytes) return Promise.resolve(false);
+    var expect = variant.sizeBytes || 0;
+    // R2：大小容差 12%（真实模型 62/107MB，截断响应通常明显偏小）
+    if (expect && Math.abs(rec.bytes.byteLength - expect) / expect > 0.12) {
+      return Promise.resolve(false);
+    }
+    if (!rec.sha256) return Promise.resolve(true);  // 旧缓存无 sha：至少大小合格就放行
+    return sha256Hex(rec.bytes).then(function (hex) {
+      return !!hex && hex === rec.sha256;
+    }, function () { return true; });
   }
 
   /* ---------------- 模型下载（带进度） ---------------- */
@@ -1688,13 +1731,23 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
   function finalizeModel(buf, variant) {
     if (!buf || buf.byteLength < MIN_MODEL_BYTES) return Promise.reject(new Error('模型文件异常（过小）'));
+    // R2：按预期大小容差校验，拦截截断响应（仅 >1MB 的截断会污染缓存）
+    var expect = variant.sizeBytes || 0;
+    if (expect && Math.abs(buf.byteLength - expect) / expect > 0.12) {
+      return Promise.reject(new Error('模型文件不完整（下载被截断，请重试）'));
+    }
     return sha256Hex(buf).then(function (hex) {
       return cachePut(variant.url, buf, hex).then(function () { return buf; }, function () { return buf; });
     }, function () { return buf; });
   }
-  function downloadModel(variant, onProgress) {
+  var DOWNLOAD_TIMEOUT_MS = 120000;  // 单Attempt 2 分钟超时
+  var DOWNLOAD_RETRIES = 2;          // 最多重试 2 次（弱网抖动一次不至于整体失败）
+  function downloadModel(variant, onProgress, attempt) {
+    attempt = attempt || 0;
     var url = variant.url;
-    return fetch(url, { mode: 'cors', cache: 'no-store' }).then(function (resp) {
+    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, DOWNLOAD_TIMEOUT_MS) : null;
+    return fetch(url, { mode: 'cors', cache: 'no-store', signal: controller ? controller.signal : undefined }).then(function (resp) {
       if (!resp.ok) throw new Error('模型下载失败：HTTP ' + resp.status);
       var total = parseInt((resp.headers && resp.headers.get('content-length')) || '', 10) || variant.sizeBytes || 0;
       if (!resp.body || typeof resp.body.getReader !== 'function') {
@@ -1718,15 +1771,32 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         });
       }
       return pump();
+    }).then(function (buf) {
+      if (timer) clearTimeout(timer);
+      return buf;
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      // R4：网络抖动/超时时重试（指数退避），而不是让整个 AI 修复直接回退
+      if (attempt < DOWNLOAD_RETRIES) {
+        onProgress && onProgress({ stage: 'model', phase: 'retry', attempt: attempt + 1, url: url });
+        var delay = 500 * (attempt + 1);
+        return new Promise(function (res) { setTimeout(res, delay); })
+          .then(function () { return downloadModel(variant, onProgress, attempt + 1); });
+      }
+      throw err;
     });
   }
   function fetchModelBytes(variant, onProgress) {
-    return cacheGet(variant.url).then(function (cached) {
-      if (cached && cached.byteLength >= MIN_MODEL_BYTES) {
-        onProgress && onProgress({ stage: 'model', phase: 'cache', pct: 1, url: variant.url });
-        return cached;
-      }
-      return downloadModel(variant, onProgress);
+    return cacheGet(variant.url).then(function (rec) {
+      return cacheValid(rec, variant).then(function (ok) {
+        if (ok) {
+          onProgress && onProgress({ stage: 'model', phase: 'cache', pct: 1, url: variant.url });
+          return rec.bytes;
+        }
+        // 缓存损坏：删除后重新下载（R3 恢复路径）
+        if (rec) return cacheDelete(variant.url).then(function () { return downloadModel(variant, onProgress); });
+        return downloadModel(variant, onProgress);
+      });
     });
   }
 
@@ -2118,6 +2188,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
   };
 
+  // 测试钩子：暴露缓存校验逻辑（验证 R1/R2 损坏缓存拦截）
+  engine._testCacheValid = cacheValid;
+  engine._testVariants = VARIANTS;
+  // R3：手动清除缓存入口（损坏缓存无法自救时，页面可调用 engine.clearModelCache()）
+  engine.clearModelCache = function () {
+    return cacheDelete(VARIANTS.int8.url).then(function () {
+      return cacheDelete(VARIANTS.fp16.url);
+    });
+  };
+
   registry.register(engine);
   window.__JX_HQ__ = engine;
 
@@ -2246,9 +2326,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   if (window.__JX_FAINT__) return;
 
   var RADIUS = 10;          // 21×21 结构元
-  var D_LO = 3, DIV = 8;    // base = clip((d-3)/8, 0, 1)
-  var SOFT_FROM = 35, HARD_STOP = 55;
+  var D_LO = 3, DIV = 3;    // base = clip((d-3)/3, 0, 1)：d≥6 全量拉白，确保浅灰水印去净（用户反馈"淡了还看得见"）
+  // SOFT_FROM 提到 HARD_STOP：faint 对整段浅灰带 d∈[3,55] 完全拉白，
+  // 去掉原 taper 在 d∈[35,55] 的"淡化但看不见"残影（用户反馈"淡了还看得见"）。
+  var SOFT_FROM = 55, HARD_STOP = 55;
   var STROKE = 150;         // gray < 150 硬保护
+  var WHITE_K = 210;        // faint_white 二值阈值：gray>=210 视为浅灰水印/纸面，硬拉白
 
   var CFG = Object.freeze({
     radius: RADIUS, dLo: D_LO, dHi: HARD_STOP, strokeThreshold: STROKE,
@@ -2396,10 +2479,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     };
   }
 
-  /* 纯像素级修复：只改浅灰带，深色笔画与框外逐字节不动 */
-  function applyToImageData(imgData, rects) {
+  /* 纯像素级修复：只改浅灰带，深色笔画与框外逐字节不动。
+     mode='white' 时走 faint_white 二值口径（gray>=WHITE_K 全拉白），
+     与后端 _faint_white_remove 一致——解决 faint 软混合 taper 残留"淡了但看得见"。
+     默认（不传 mode）保持原 faint 软混合行为不变。 */
+  function applyToImageData(imgData, rects, mode) {
     stats.calls++;
     stats.configs.push(CFG);
+    var whiteMode = (mode === 'white');
     var info = {
       maskedPixels: 0, strokePixels: 0, bgLevel: 255,
       darknessRange: [D_LO, HARD_STOP], taper: { softFrom: SOFT_FROM, hardStop: HARD_STOP },
@@ -2435,6 +2522,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       boxN++; bgSum += bgG[i];
       var g = local.rawG[i], d = bgG[i] - g;
       if (g < STROKE) { info.strokePixels++; continue; }
+      if (whiteMode) {
+        // faint_white：gray>=WHITE_K 且 d∈[2,60] 才拉白。
+        // 加 d 下界避免把白衣物高光/瓷砖/天空（比局部基线还亮或齐平，d≈0）误推白；
+        // 加 d 上界避免把异常深色块当水印。深墨笔画(g<150)前面已硬保护。
+        if (g >= WHITE_K && d >= 2 && d <= 60) alpha[i] = 1;
+        continue;
+      }
       if (d < D_LO || d > HARD_STOP) continue;
       var base = clamp((d - D_LO) / DIV, 0, 1);
       var taper = d <= SOFT_FROM ? 1 : clamp((HARD_STOP - d) / (HARD_STOP - SOFT_FROM), 0, 1);
@@ -2537,6 +2631,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   /* ---------------- 基础工具 ---------------- */
   function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  // 统一的矩形重叠判定（交集面积 > 较小框面积的一半）：候选框去重 / 补框合并共用，
+  // 避免各处阈值 0.5 / 0.6 不一致导致的重复框或漏框。
+  function overlaps(a, b) {
+    var ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    var iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    return ix * iy > 0.5 * Math.min(a.w * a.h, b.w * b.h);
+  }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function b64ToU8(b64) {
     var bin = atob(b64), n = bin.length, u8 = new Uint8Array(n);
@@ -2598,18 +2699,35 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
 
   /* ---------------- 拆页 ---------------- */
-  // 单页最长边上限：桌面维持 2600；移动端/低内存设备降到 1800，避免多页 PDF 常驻 dataURL 触发闪退。
+  // 单页最长边上限：桌面 2600；移动端/低内存设备适度降到 2200（原 1800 细节损失明显，
+  // 用户反馈"手机效果没电脑好"）。2200 在效果与内存间折中，仍低于桌面以防闪退。
+  // 注：中间结果改用 JPEG 存储（见 pdfToPages），内存占用大幅下降，提高上限仍安全。
   var MAX_SIDE = (function () {
     var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     var narrow = Math.min(window.innerWidth || 9999, window.innerHeight || 9999) < 700;
     var lowMem = typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4;
-    return (coarse || narrow || lowMem) ? 1800 : 2600;
+    return (coarse || narrow || lowMem) ? 2200 : 2600;
   })();
   async function pdfToPages(buf, name) {
     initPdfWorker();
-    var task = pdfjsLib.getDocument({ data: buf, isEvalSupported: false });
-    var pdf = await task.promise;
+    if (!window.pdfjsLib) throw new Error('PDF 组件未加载（页面可能未完整载入，请刷新后重试）');
+    var task;
+    try {
+      task = pdfjsLib.getDocument({ data: buf, isEvalSupported: false });
+    } catch (e) {
+      throw new Error('PDF 解析启动失败：' + (e && e.message || e));
+    }
+    // 加载超时保护：10 秒无响应给明确提示，避免"一直转/打不开"
+    var pdf = await Promise.race([
+      task.promise,
+      new Promise(function (_, rej) {
+        setTimeout(function () { rej(new Error('PDF 加载超时（20秒），可能是文件过大或格式异常，请尝试压缩 PDF 或换用图片')); }, 20000);
+      })
+    ]).catch(function (e) {
+      throw new Error('PDF 打不开：' + (e && e.message || e));
+    });
     var total = pdf.numPages;
+    if (!total) throw new Error('PDF 没有任何页面（可能是空文件或加密文件）');
     for (var i = 1; i <= total; i++) {
       setProgress(i - 1, total, '正在拆页 ' + i + '/' + total);
       var page = await pdf.getPage(i);
@@ -2782,6 +2900,33 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }).filter(function (r) { return r.w > 2 && r.h > 2; });
   }
 
+  // 每页自动补框：水印位置在各页不同时，第一页的百分比框会漏掉后续页。
+  // 用本页 canvas 检测浅灰水印候选，与原框合并（去重）；faint 引擎只动 gray>=210，
+  // 多框不会伤深墨笔画，也不改变第一页已正确的效果。
+  function rectsForPageAuto(p, canvas) {
+    var base = rectsForPage(p);
+    if (S.mode !== 'faint' && S.mode !== 'faint_white' && S.mode !== 'smart' && S.mode !== 'texture') {
+      return base;  // 只对淡化类框架补框，避免 text/average 误伤
+    }
+    var cands = [];
+    try {
+      if (typeof detectFaintCandidatesFromCanvas === 'function') {
+        cands = detectFaintCandidatesFromCanvas(canvas) || [];
+        cands = cands.filter(function (c) { return c.faint; });  // 只取浅灰水印候选
+      }
+    } catch (e) { cands = []; }
+    var out = base.slice();
+    cands.forEach(function (c) {
+      var r = {
+        x: Math.round(c.x * p.w), y: Math.round(c.y * p.h),
+        w: Math.round(c.w * p.w), h: Math.round(c.h * p.h)
+      };
+      if (r.w <= 2 || r.h <= 2) return;
+      if (!out.some(function (q) { return overlaps(q, r); })) out.push(r);
+    });
+    return out;
+  }
+
   /* ---------------- 修复（复用现有算法；mode==='lama' 走 __JX_HQ__） ---------------- */
   async function repairPageCanvas(canvas, rectsPx) {
     if (S.mode === 'lama') {
@@ -2814,7 +2959,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     // faint：浅灰淡水印专用（与后端 _faint_watermark_remove 同口径）。
     // 只重建 d∈[3,55] 的浅灰带；gray<150 的深色数字/下标 alpha=0 逐字节保留。
-    if (S.mode === 'faint') {
+    if (S.mode === 'faint' || S.mode === 'faint_white') {
       var fe = window.__JX_FAINT__;
       if (!fe || typeof fe.applyToImageData !== 'function') {
         // 构建异常时宁可失败，也绝不回退到会整框重建、抹掉数字的 smartFill
@@ -2825,7 +2970,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       var cxF = cF.getContext('2d', { willReadFrequently: true });
       cxF.drawImage(canvas, 0, 0);
       var imgF = cxF.getImageData(0, 0, cF.width, cF.height);
-      fe.applyToImageData(imgF, rectsPx);
+      fe.applyToImageData(imgF, rectsPx, S.mode === 'faint_white' ? 'white' : undefined);
       cxF.putImageData(imgF, 0, 0);
       // 刻意跳过 sharpen：它会遍历整框像素，破坏深色数字的逐字节保真。
       if (window.__JX_FLOW__ && window.__JX_FLOW__.stampIcon) {
@@ -2885,7 +3030,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           setProgress(done, queue.length, '正在处理第 ' + (i + 1) + '/' + B.pages.length + ' 页');
           try {
             var cv = await decodeToCanvas(p.png);
-            var out = await repairPageCanvas(cv, rectsForPage(p));
+            // 每页按本页内容补浅灰水印框，修复"第一页去掉后面页还有"的跨页漏检
+            var out = await repairPageCanvas(cv, rectsForPageAuto(p, cv));
             // M4：编码格式在生成时锁定，导出阶段不得再读当前 fmtSel
             var mime = fmtMime();
             p.resultPng = out.toDataURL(mime, fmtQuality());
@@ -2983,18 +3129,171 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         });
       });
       out.sort(function (a, b) { return b.den - a.den; });
-      // 去掉与已选区域高度重叠的
+      // 去掉与已选区域高度重叠的（统一用 overlaps：0.5）
       var picked = [];
       out.forEach(function (r) {
-        var dup = picked.some(function (q) {
-          var ix = Math.max(0, Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x));
-          var iy = Math.max(0, Math.min(r.y + r.h, q.y + q.h) - Math.max(r.y, q.y));
-          return ix * iy > 0.6 * Math.min(r.w * r.h, q.w * q.h);
-        });
+        var dup = picked.some(function (q) { return overlaps(r, q); });
         if (!dup) picked.push(r);
       });
-      return picked.slice(0, 3);
+      // 合并浅灰水印候选（旧亮水印检测保持不变，对外效果一致）
+      // 浅灰水印是本批素材的真实目标，优先级最高：它先占位，旧亮水印候选若与
+      // 浅灰框高度重叠则被跳过（否则细小的浅灰框会被"底部/右下角"大框吞掉）。
+      var faint = detectFaintCandidatesFromCanvas(canvas) || [];
+      var merged = faint.slice();
+      picked.forEach(function (q) {
+        if (!merged.some(function (f) { return overlaps(q, f); })) merged.push(q);
+      });
+      return merged.slice(0, 3);
     } catch (e) { console.warn('候选框检测失败', e); return []; }
+  }
+
+  // 浅灰水印候选框：白纸/浅底 + 浅灰平台水印（小红书号等），全图分区检测。
+  // 与后端 pdf_watermark.auto_locate 同口径：局部 21x21 最亮作纸面基线，
+  // 暗度差 d=bg-gray∈[3,55] 且 gray>=210 视为水印；深墨笔画(gray<210)不碰。
+  // 3x3 九宫格独立检测：右下角 prio 最高（保留既有素材结果），左上/中上/中央等
+  // 其它区也能检出，解决"第一页去掉后面页还有"的跨页漏框；同水平带碎块合并成一框，上限 3。
+  function detectFaintCandidatesFromCanvas(canvas) {
+    try {
+      var maxW = 460, s = Math.min(1, maxW / canvas.width);
+      var w = Math.max(8, Math.round(canvas.width * s)), h = Math.max(8, Math.round(canvas.height * s));
+      var c = document.createElement('canvas'); c.width = w; c.height = h;
+      var x = c.getContext('2d', { willReadFrequently: true });
+      x.drawImage(canvas, 0, 0, w, h);
+      var d = x.getImageData(0, 0, w, h).data;
+      var g = new Uint8Array(w * h);
+      for (var i = 0; i < w * h; i++) {
+        g[i] = (d[i*4] * 4899 + d[i*4+1] * 9617 + d[i*4+2] * 1868 + 8192) >> 14;
+      }
+      // 21x21 局部最大值（纸面基线）：行最大 + 列最大两步滑动窗口
+      var RAD = 10;
+      var rowMax = new Uint8Array(w * h);
+      var deq = new Int32Array(w + RAD + 1), deqV = new Uint8Array(w + RAD + 1);
+      for (var yy = 0; yy < h; yy++) {
+        var head = 0, tail = 0, add = 0, off = yy * w;
+        for (var xx = 0; xx < w; xx++) {
+          while (add <= Math.min(w - 1, xx + RAD)) {
+            var v = g[off + add];
+            while (tail > head && deqV[tail - 1] <= v) tail--;
+            deq[tail] = add; deqV[tail] = v; tail++; add++;
+          }
+          while (head < tail && deq[head] < xx - RAD) head++;
+          rowMax[off + xx] = deqV[head];
+        }
+      }
+      var bg = new Uint8Array(w * h);
+      var deq2 = new Int32Array(h + RAD + 1), deqV2 = new Uint8Array(h + RAD + 1);
+      for (var x2 = 0; x2 < w; x2++) {
+        var hd = 0, tl = 0, ad = 0;
+        for (var y2 = 0; y2 < h; y2++) {
+          while (ad <= Math.min(h - 1, y2 + RAD)) {
+            var vv = rowMax[ad * w + x2];
+            while (tl > hd && deqV2[tl - 1] <= vv) tl--;
+            deq2[tl] = ad; deqV2[tl] = vv; tl++; ad++;
+          }
+          while (hd < tl && deq2[hd] < y2 - RAD) hd++;
+          bg[y2 * w + x2] = deqV2[hd];
+        }
+      }
+      // 亮像素(gray>=200)积分图：新增区用"邻域绝大多数是亮纸面"排除深色块上的白字误报。
+      // 真水印贴在大片白纸上（邻域亮占比≈1），深色色带上的白字邻域大多是暗的（占比低）。
+      var intPaper = new Int32Array((w + 1) * (h + 1));
+      for (var py = 0; py < h; py++) {
+        var pAcc = 0;
+        for (var px = 0; px < w; px++) {
+          pAcc += (g[py * w + px] >= 200) ? 1 : 0;
+          intPaper[(py + 1) * (w + 1) + (px + 1)] = intPaper[py * (w + 1) + (px + 1)] + pAcc;
+        }
+      }
+      function paperFrac(x1, y1, x2, y2) {
+        x1 = clamp(x1, 0, w - 1); x2 = clamp(x2, 0, w - 1);
+        y1 = clamp(y1, 0, h - 1); y2 = clamp(y2, 0, h - 1);
+        if (x2 < x1 || y2 < y1) return 0;
+        var a = intPaper[y1 * (w + 1) + x1], b = intPaper[y1 * (w + 1) + (x2 + 1)];
+        var cc = intPaper[(y2 + 1) * (w + 1) + x1], dd = intPaper[(y2 + 1) * (w + 1) + (x2 + 1)];
+        return (dd - b - cc + a) / ((x2 - x1 + 1) * (y2 - y1 + 1));
+      }
+      // 在指定归一化矩形区域内检测浅灰水印带（口径不变：d∈[3,55] 且 gray>=210，
+      // gray<150 的深墨笔画天然不满足 d<=55/gray>=210，逐像素不碰）。
+      // 返回 0..多条候选；band 合并逻辑与旧版逐字一致，保证右下 zone 结果不变。
+      function detectInZone(za) {
+        var x0 = Math.floor(za.x0 * w), y0 = Math.floor(za.y0 * h);
+        var x1 = Math.min(w - 1, Math.ceil(za.x1 * w) - 1);
+        var y1 = Math.min(h - 1, Math.ceil(za.y1 * h) - 1);
+        if (x1 <= x0 || y1 <= y0) return [];
+        var mask = new Uint8Array(w * h);
+        var minBg = za.minBg || 0;  // 新增区要求近白纸面基线，排除浅灰底上的深字抗锯齿边误报
+        for (var ya = y0; ya <= y1; ya++) for (var xa = x0; xa <= x1; xa++) {
+          var idxa = ya * w + xa, dda = bg[idxa] - g[idxa];
+          if (dda >= 3 && dda <= 55 && g[idxa] >= 210 && bg[idxa] >= minBg) mask[idxa] = 1;
+        }
+        // 水平带合并：按行投影找水印带（账号行+胶囊），再在带内取左右边界
+        var rowCnt = new Int32Array(h);
+        for (var yb = y0; yb <= y1; yb++) {
+          var cntRow = 0;
+          for (var xb = x0; xb <= x1; xb++) cntRow += mask[yb * w + xb];
+          rowCnt[yb] = cntRow;
+        }
+        var bands = [], cur = null;
+        for (var yc = y0; yc <= y1; yc++) {
+          if (rowCnt[yc] >= 3) {
+            if (!cur) cur = { y1: yc, y2: yc };
+            else cur.y2 = yc;
+          } else if (cur) {
+            if (cur.y2 - cur.y1 >= 3) bands.push(cur);
+            cur = null;
+          }
+        }
+        if (cur && cur.y2 - cur.y1 >= 3) bands.push(cur);
+        var zout = [];
+        bands.forEach(function (b) {
+          var bx1 = w, bx2 = -1;
+          for (var yd = b.y1; yd <= b.y2; yd++) for (var xd = x0; xd <= x1; xd++) {
+            if (mask[yd * w + xd]) { if (xd < bx1) bx1 = xd; if (xd > bx2) bx2 = xd; }
+          }
+          var bw = (bx2 - bx1 + 1) / w, bh = (b.y2 - b.y1 + 1) / h;
+          if (bx2 < bx1 || bw < 0.02 || bh < 0.006) return;
+          // 新增区：候选带周围（外扩 RAD）必须绝大多数是亮纸面，排除深色块上的白字。
+          if (za.minBg && paperFrac(bx1 - RAD, b.y1 - RAD, bx2 + RAD, b.y2 + RAD) < 0.82) return;
+          var padx = Math.max(0.006, bw * 0.04), pady = Math.max(0.004, bh * 0.3);
+          zout.push({
+            name: za.name, prio: za.prio, faint: true,
+            x: clamp(bx1 / w - padx, 0, 1), y: clamp(b.y1 / h - pady, 0, 1),
+            w: clamp(bw + padx * 2, 0, 1), h: clamp(bh + pady * 2, 0, 1)
+          });
+        });
+        return zout;
+      }
+
+      // 全图分区（3x3 九宫格）：右下角维持旧口径 [0.55,0.70]→[1,1] 且 prio=0 最高，
+      // 其余八格覆盖左上/中上/右上/左中/中央/右中/左下/中下，prio=1。
+      // 这样右下角素材结果不变，同时左上/中上/中央水印也能被检出（修复跨页漏检）。
+      // minBg=248：新增区只在近白纸面(21x21 基线>=248)找浅灰水印，避免把浅灰底
+      // (如 0.95 灰)上深色文字的抗锯齿边误判为水印。右下区不加门槛，行为与旧版一致。
+      var PAPER_MIN = 248;
+      var ZONES = [
+        { name: '浅灰水印', x0: 0.55, y0: 0.70, x1: 1,    y1: 1,    prio: 0 },
+        { name: '左上水印', x0: 0,    y0: 0,    x1: 0.34, y1: 0.34, prio: 1, minBg: PAPER_MIN },
+        { name: '中上水印', x0: 0.34, y0: 0,    x1: 0.67, y1: 0.34, prio: 1, minBg: PAPER_MIN },
+        { name: '右上水印', x0: 0.67, y0: 0,    x1: 1,    y1: 0.34, prio: 1, minBg: PAPER_MIN },
+        { name: '左中水印', x0: 0,    y0: 0.34, x1: 0.34, y1: 0.67, prio: 1, minBg: PAPER_MIN },
+        { name: '中央水印', x0: 0.34, y0: 0.34, x1: 0.67, y1: 0.67, prio: 1, minBg: PAPER_MIN },
+        { name: '右中水印', x0: 0.67, y0: 0.34, x1: 1,    y1: 0.67, prio: 1, minBg: PAPER_MIN },
+        { name: '左下水印', x0: 0,    y0: 0.67, x1: 0.34, y1: 1,    prio: 1, minBg: PAPER_MIN },
+        { name: '中下水印', x0: 0.34, y0: 0.67, x1: 0.67, y1: 1,    prio: 1, minBg: PAPER_MIN }
+      ];
+      var all = [];
+      for (var zi = 0; zi < ZONES.length; zi++) {
+        all = all.concat(detectInZone(ZONES[zi]));
+      }
+      // 右下角(和其他低 prio 区)先占位；重叠的用统一 overlaps 去重；上限保持 3。
+      // sort 稳定：同 prio 保持分区声明顺序（右下区在前），保证现有素材检测不变。
+      all.sort(function (a, b) { return a.prio - b.prio; });
+      var out = [];
+      all.forEach(function (cand) {
+        if (!out.some(function (q) { return overlaps(q, cand); })) out.push(cand);
+      });
+      return out.slice(0, 3);
+    } catch (e) { console.warn('浅灰水印候选检测失败', e); return []; }
   }
 
   function renderCands() {
@@ -3247,13 +3546,27 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   /* ---------------- 模板 ---------------- */
   function loadTpl() {
     try { B.tpl = JSON.parse(localStorage.getItem(TPL_KEY) || '[]'); } catch (e) { B.tpl = []; }
+    // 脏数据（缺 rects / 非数组）会让 renderTpl / applyTpl 抛 TypeError，过滤掉
+    if (!Array.isArray(B.tpl)) B.tpl = [];
+    B.tpl = B.tpl.filter(function (t) {
+      return t && Array.isArray(t.rects) && t.rects.every(function (r) {
+        return r && [r.x, r.y, r.w, r.h].every(function (v) { return typeof v === 'number' && isFinite(v); });
+      });
+    });
     renderTpl();
   }
   function renderTpl() {
     var sel = $('tplSel'); if (!sel) return;
-    sel.innerHTML = '<option value="">选择已存模板…</option>' + B.tpl.map(function (t, i) {
-      return '<option value="' + i + '">' + t.name + '（' + t.rects.length + ' 框）</option>';
-    }).join('');
+    // 用 DOM API 建 option，避免 prompt 输入的模板名经 innerHTML 注入
+    sel.textContent = '';
+    var first = document.createElement('option');
+    first.value = ''; first.textContent = '选择已存模板…'; sel.appendChild(first);
+    B.tpl.forEach(function (t, i) {
+      var op = document.createElement('option');
+      op.value = String(i);
+      op.textContent = String(t.name || '未命名').slice(0, 20) + '（' + t.rects.length + ' 框）';
+      sel.appendChild(op);
+    });
   }
   function saveTpl() {
     if (!B.canonical.length) { toast('当前没有框，无法存模板'); return; }
@@ -3590,7 +3903,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return true;
     },
     setSkip: function (i, v) { B.pages[i].skipped = !!v; renderStrip(); },
+    // 测试钩子：把外部 canvas 设为基图，便于用真实素材验证候选框检测
+    setBaseCanvas: function (cv) { baseImage = cv; return !!baseImage; },
     candidates: function () { return detectCandidatesFromCanvas(baseImage); },
+    // 测试钩子：验证每页自动补框（跨页水印位置不同时覆盖本页水印）
+    rectsForPageAuto: function (w, h, canvas) {
+      return rectsForPageAuto({ w: w, h: h }, canvas || baseImage);
+    },
     run: async function () { await runBatch(); return { pages: B.pages.length, ms: B.ms, ok: B.pages.filter(function (p) { return p.resultPng; }).length }; },
     zipBase64: async function () {
       var blob = await exportZip(true);

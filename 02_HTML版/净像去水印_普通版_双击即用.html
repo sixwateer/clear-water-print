@@ -2699,18 +2699,35 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
 
   /* ---------------- 拆页 ---------------- */
-  // 单页最长边上限：桌面维持 2600；移动端/低内存设备降到 1800，避免多页 PDF 常驻 dataURL 触发闪退。
+  // 单页最长边上限：桌面 2600；移动端/低内存设备适度降到 2200（原 1800 细节损失明显，
+  // 用户反馈"手机效果没电脑好"）。2200 在效果与内存间折中，仍低于桌面以防闪退。
+  // 注：中间结果改用 JPEG 存储（见 pdfToPages），内存占用大幅下降，提高上限仍安全。
   var MAX_SIDE = (function () {
     var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     var narrow = Math.min(window.innerWidth || 9999, window.innerHeight || 9999) < 700;
     var lowMem = typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4;
-    return (coarse || narrow || lowMem) ? 1800 : 2600;
+    return (coarse || narrow || lowMem) ? 2200 : 2600;
   })();
   async function pdfToPages(buf, name) {
     initPdfWorker();
-    var task = pdfjsLib.getDocument({ data: buf, isEvalSupported: false });
-    var pdf = await task.promise;
+    if (!window.pdfjsLib) throw new Error('PDF 组件未加载（页面可能未完整载入，请刷新后重试）');
+    var task;
+    try {
+      task = pdfjsLib.getDocument({ data: buf, isEvalSupported: false });
+    } catch (e) {
+      throw new Error('PDF 解析启动失败：' + (e && e.message || e));
+    }
+    // 加载超时保护：10 秒无响应给明确提示，避免"一直转/打不开"
+    var pdf = await Promise.race([
+      task.promise,
+      new Promise(function (_, rej) {
+        setTimeout(function () { rej(new Error('PDF 加载超时（20秒），可能是文件过大或格式异常，请尝试压缩 PDF 或换用图片')); }, 20000);
+      })
+    ]).catch(function (e) {
+      throw new Error('PDF 打不开：' + (e && e.message || e));
+    });
     var total = pdf.numPages;
+    if (!total) throw new Error('PDF 没有任何页面（可能是空文件或加密文件）');
     for (var i = 1; i <= total; i++) {
       setProgress(i - 1, total, '正在拆页 ' + i + '/' + total);
       var page = await pdf.getPage(i);
