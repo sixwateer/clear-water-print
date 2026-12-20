@@ -31,11 +31,12 @@
 """
 
 import base64
+import ipaddress
 import os
 import re
 import time
 from typing import NamedTuple
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from PIL import Image
 from io import BytesIO
@@ -155,6 +156,77 @@ def _upgrade_xhs_hd_url(url: str) -> str:
         f"https://ci.xiaohongshu.com/notes_pre_post/{spectrum}{image_id}"
         "?imageView2/format/jpg"
     )
+
+
+def validate_resource_url(url: str) -> None:
+    """校验解析服务返回的图片地址，防 SSRF（不改变正常 CDN 地址）。
+
+    只接受 http(s)，且拒绝指向本机/私网/链路本地的地址。正常平台 CDN 均为公网地址，
+    不受影响。解析服务返回的地址属于外部数据，必须在下载前校验。
+    """
+    if not isinstance(url, str) or not url.strip():
+        raise ParseFailedError("解析结果中的资源地址为空", kind="invalid_resource_url",
+                               stage="validate", retryable=False,
+                               hint="解析服务返回的资源地址无效。")
+    try:
+        parts = urlparse(url.strip())
+    except Exception:
+        raise ParseFailedError("解析结果中的资源地址格式非法", kind="invalid_resource_url",
+                               stage="validate", retryable=False)
+    if (parts.scheme or "").lower() not in ("http", "https"):
+        raise ParseFailedError(
+            f"解析结果中的资源协议不支持（{parts.scheme or '无'}）", kind="invalid_resource_url",
+            stage="validate", retryable=False,
+            hint="仅接受 http(s) 图片地址。")
+    # 归一化主机名：URL 编码(%2e)、大小写、尾点(FQDN)都是常见的 SSRF 黑名单绕过手法。
+    # 例：localhost. / LOCALHOST. / localhost%2e 仍解析到本机，必须先归一化再判断。
+    host = unquote((parts.hostname or "")).strip().lower().rstrip(".")
+    if not host:
+        raise ParseFailedError("解析结果中的资源地址无主机名", kind="invalid_resource_url",
+                               stage="validate", retryable=False)
+    # 域名形如 localhost / *.local 直接拒绝；IP 用 ipaddress 判断是否私网
+    if host == "localhost" or host.endswith(".local") or host.endswith(".localhost"):
+        raise ParseFailedError("拒绝下载指向本机的资源地址", kind="invalid_resource_url",
+                               stage="validate", retryable=False)
+    def _is_forbidden_ip(h: str) -> bool:
+        try:
+            ip = ipaddress.ip_address(h)
+        except ValueError:
+            # 十进制/八进制/十六进制 IP 字面量（如 2130706433 / 0177.0.0.1 / 0x7f000001）
+            # 在部分平台会被 getaddrinfo 解析为本机，这里显式归一化后再判断。
+            try:
+                if re.fullmatch(r"\d+", h):
+                    ip = ipaddress.ip_address(int(h))
+                elif re.fullmatch(r"0[0-7]+", h):
+                    ip = ipaddress.ip_address(int(h, 8))
+                elif re.fullmatch(r"0x[0-9a-fA-F]+", h):
+                    ip = ipaddress.ip_address(int(h, 16))
+                elif re.fullmatch(r"[0-9a-fA-Fx.]+", h) and h.count(".") == 3 and not h.startswith("0x"):
+                    # 点分混合进制（如 0177.0.0.1）：逐段判断，0 开头=八进制
+                    converted = []
+                    for seg in h.split("."):
+                        if re.fullmatch(r"0[0-7]+", seg):
+                            converted.append(str(int(seg, 8)))
+                        elif re.fullmatch(r"\d+", seg):
+                            converted.append(str(int(seg, 10)))
+                        else:
+                            return False
+                    ip = ipaddress.ip_address(".".join(converted))
+                elif re.fullmatch(r"(?:0x[0-9a-fA-F]{1,2}\.){3}0x[0-9a-fA-F]{1,2}", h):
+                    # 点分十六进制
+                    parts = [str(int(p, 16)) for p in h.split(".")]
+                    ip = ipaddress.ip_address(".".join(parts))
+                else:
+                    return False
+            except (ValueError, TypeError):
+                return False
+        return bool(ip.is_private or ip.is_loopback or ip.is_link_local
+                    or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+    if _is_forbidden_ip(host):
+        raise ParseFailedError(
+            f"拒绝下载指向内网/本机的资源地址（{host}）", kind="invalid_resource_url",
+            stage="validate", retryable=False,
+            hint="解析服务返回了非公网地址，已拦截以防 SSRF。")
 
 
 def _video_first_frame(content: bytes):
@@ -387,8 +459,22 @@ class SourceEngine(FusionEngine):
         target = resource.url
         if resource.kind == "video" and resource.cover_url:
             target = resource.cover_url
+        # 安全：解析服务返回的地址是外部数据，下载前校验防 SSRF（正常 CDN 不受影响）
+        validate_resource_url(target)
         try:
-            img_resp = requests.get(target, timeout=self.timeout)
+            # 禁止 requests 自动跟随重定向：302 跳内网是常见 SSRF 绕过。
+            # 正常 CDN 单跳重定向仍支持，但每跳都先校验目标地址。
+            img_resp = requests.get(target, timeout=self.timeout, allow_redirects=False)
+            if getattr(img_resp, "status_code", 200) in (301, 302, 303, 307, 308):
+                location = img_resp.headers.get("Location") if getattr(img_resp, "headers", None) else None
+                if not location:
+                    raise RuntimeError("重定向缺少 Location 头")
+                from urllib.parse import urljoin
+                next_url = urljoin(target, location)
+                validate_resource_url(next_url)  # 跳转目标同样校验，拒绝内网
+                img_resp = requests.get(next_url, timeout=self.timeout, allow_redirects=False)
+                if getattr(img_resp, "status_code", 200) in (301, 302, 303, 307, 308):
+                    raise RuntimeError("图片地址多次重定向，已拒绝")
             if getattr(img_resp, "status_code", 200) != 200:
                 raise RuntimeError(f"图片下载返回 HTTP {img_resp.status_code}")
             if resource.kind == "video" and not resource.cover_url:
@@ -398,6 +484,8 @@ class SourceEngine(FusionEngine):
                 image = frame
             else:
                 image = Image.open(BytesIO(img_resp.content)).convert("RGB")
+        except ParseFailedError:
+            raise  # 安全校验（如重定向跳内网）的错误直接透传，不被通用异常吞掉
         except Exception as e:
             raise ParseFailedError(
                 f"图片下载或解码失败：{e}", cause=e, kind="image_download_failed",

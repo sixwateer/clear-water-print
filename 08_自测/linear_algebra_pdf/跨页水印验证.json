@@ -1,0 +1,102 @@
+{
+  "run": {
+    "pages": 13,
+    "ms": 2133,
+    "ok": 13
+  },
+  "per": [
+    {
+      "page": 1,
+      "before": 54542,
+      "after": 49881,
+      "removedPct": 8.5,
+      "darkChanged": 0
+    },
+    {
+      "page": 2,
+      "before": 57699,
+      "after": 49820,
+      "removedPct": 13.7,
+      "darkChanged": 0
+    },
+    {
+      "page": 3,
+      "before": 22007,
+      "after": 20596,
+      "removedPct": 6.4,
+      "darkChanged": 0
+    },
+    {
+      "page": 4,
+      "before": 43575,
+      "after": 40046,
+      "removedPct": 8.1,
+      "darkChanged": 0
+    },
+    {
+      "page": 5,
+      "before": 49492,
+      "after": 45963,
+      "removedPct": 7.1,
+      "darkChanged": 0
+    },
+    {
+      "page": 6,
+      "before": 39828,
+      "after": 36757,
+      "removedPct": 7.7,
+      "darkChanged": 0
+    },
+    {
+      "page": 7,
+      "before": 62496,
+      "after": 54954,
+      "removedPct": 12.1,
+      "darkChanged": 0
+    },
+    {
+      "page": 8,
+      "before": 72624,
+      "after": 66150,
+      "removedPct": 8.9,
+      "darkChanged": 0
+    },
+    {
+      "page": 9,
+      "before": 60405,
+      "after": 54614,
+      "removedPct": 9.6,
+      "darkChanged": 0
+    },
+    {
+      "page": 10,
+      "before": 67778,
+      "after": 60130,
+      "removedPct": 11.3,
+      "darkChanged": 0
+    },
+    {
+      "page": 11,
+      "before": 64141,
+      "after": 61522,
+      "removedPct": 4.1,
+      "darkChanged": 0
+    },
+    {
+      "page": 12,
+      "before": 58419,
+      "after": 54050,
+      "removedPct": 7.5,
+      "darkChanged": 0
+    },
+    {
+      "page": 13,
+      "before": 20910,
+      "after": 20523,
+      "removedPct": 1.9,
+      "darkChanged": 0
+    }
+  ],
+  "pass": 3,
+  "fail": 1
+}

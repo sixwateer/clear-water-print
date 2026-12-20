@@ -281,6 +281,38 @@
     }).filter(function (r) { return r.w > 2 && r.h > 2; });
   }
 
+  // 每页自动补框：水印位置在各页不同时，第一页的百分比框会漏掉后续页。
+  // 用本页 canvas 检测浅灰水印候选，与原框合并（去重）；faint 引擎只动 gray>=210，
+  // 多框不会伤深墨笔画，也不改变第一页已正确的效果。
+  function rectsForPageAuto(p, canvas) {
+    var base = rectsForPage(p);
+    if (S.mode !== 'faint' && S.mode !== 'faint_white' && S.mode !== 'smart' && S.mode !== 'texture') {
+      return base;  // 只对淡化类框架补框，避免 text/average 误伤
+    }
+    var cands = [];
+    try {
+      if (typeof detectFaintCandidatesFromCanvas === 'function') {
+        cands = detectFaintCandidatesFromCanvas(canvas) || [];
+        cands = cands.filter(function (c) { return c.faint; });  // 只取浅灰水印候选
+      }
+    } catch (e) { cands = []; }
+    function overlap(a, b) {
+      var ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+      var iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+      return ix * iy > 0.5 * Math.min(a.w * a.h, b.w * b.h);
+    }
+    var out = base.slice();
+    cands.forEach(function (c) {
+      var r = {
+        x: Math.round(c.x * p.w), y: Math.round(c.y * p.h),
+        w: Math.round(c.w * p.w), h: Math.round(c.h * p.h)
+      };
+      if (r.w <= 2 || r.h <= 2) return;
+      if (!out.some(function (q) { return overlap(q, r); })) out.push(r);
+    });
+    return out;
+  }
+
   /* ---------------- 修复（复用现有算法；mode==='lama' 走 __JX_HQ__） ---------------- */
   async function repairPageCanvas(canvas, rectsPx) {
     if (S.mode === 'lama') {
@@ -384,7 +416,8 @@
           setProgress(done, queue.length, '正在处理第 ' + (i + 1) + '/' + B.pages.length + ' 页');
           try {
             var cv = await decodeToCanvas(p.png);
-            var out = await repairPageCanvas(cv, rectsForPage(p));
+            // 每页按本页内容补浅灰水印框，修复"第一页去掉后面页还有"的跨页漏检
+            var out = await repairPageCanvas(cv, rectsForPageAuto(p, cv));
             // M4：编码格式在生成时锁定，导出阶段不得再读当前 fmtSel
             var mime = fmtMime();
             p.resultPng = out.toDataURL(mime, fmtQuality());
@@ -849,13 +882,27 @@
   /* ---------------- 模板 ---------------- */
   function loadTpl() {
     try { B.tpl = JSON.parse(localStorage.getItem(TPL_KEY) || '[]'); } catch (e) { B.tpl = []; }
+    // 脏数据（缺 rects / 非数组）会让 renderTpl / applyTpl 抛 TypeError，过滤掉
+    if (!Array.isArray(B.tpl)) B.tpl = [];
+    B.tpl = B.tpl.filter(function (t) {
+      return t && Array.isArray(t.rects) && t.rects.every(function (r) {
+        return r && [r.x, r.y, r.w, r.h].every(function (v) { return typeof v === 'number' && isFinite(v); });
+      });
+    });
     renderTpl();
   }
   function renderTpl() {
     var sel = $('tplSel'); if (!sel) return;
-    sel.innerHTML = '<option value="">选择已存模板…</option>' + B.tpl.map(function (t, i) {
-      return '<option value="' + i + '">' + t.name + '（' + t.rects.length + ' 框）</option>';
-    }).join('');
+    // 用 DOM API 建 option，避免 prompt 输入的模板名经 innerHTML 注入
+    sel.textContent = '';
+    var first = document.createElement('option');
+    first.value = ''; first.textContent = '选择已存模板…'; sel.appendChild(first);
+    B.tpl.forEach(function (t, i) {
+      var op = document.createElement('option');
+      op.value = String(i);
+      op.textContent = String(t.name || '未命名').slice(0, 20) + '（' + t.rects.length + ' 框）';
+      sel.appendChild(op);
+    });
   }
   function saveTpl() {
     if (!B.canonical.length) { toast('当前没有框，无法存模板'); return; }
@@ -1195,6 +1242,10 @@
     // 测试钩子：把外部 canvas 设为基图，便于用真实素材验证候选框检测
     setBaseCanvas: function (cv) { baseImage = cv; return !!baseImage; },
     candidates: function () { return detectCandidatesFromCanvas(baseImage); },
+    // 测试钩子：验证每页自动补框（跨页水印位置不同时覆盖本页水印）
+    rectsForPageAuto: function (w, h, canvas) {
+      return rectsForPageAuto({ w: w, h: h }, canvas || baseImage);
+    },
     run: async function () { await runBatch(); return { pages: B.pages.length, ms: B.ms, ok: B.pages.filter(function (p) { return p.resultPng; }).length }; },
     zipBase64: async function () {
       var blob = await exportZip(true);

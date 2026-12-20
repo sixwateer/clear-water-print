@@ -40,7 +40,7 @@ function ok(name, cond, msg) {
   await page.evaluate(() => {
     const a = document.getElementById('authCheck');
     a.checked = true; a.dispatchEvent(new Event('change'));
-    document.getElementById('verifyCheck').checked = true;
+    document.getElementById('batchVerifyCheck').checked = true;
     if (typeof window.setFramework === 'function') window.setFramework('faint_white');
   });
 
@@ -74,6 +74,9 @@ function ok(name, cond, msg) {
 
   const stat = await page.$eval('#batchImgStat', e => e.textContent);
   ok('批量结果：3 张成功 0 失败', /成功 3 张/.test(stat) && /失败 0 张/.test(stat), stat);
+  const cmpActive = await page.$eval('#compare', e =>
+    e.classList.contains('active') && getComputedStyle(e).display !== 'none');
+  ok('批量模式不显示空白对比区', !cmpActive, String(cmpActive));
   const q = await page.$eval('#batchImgQuality', e => ({ display: e.style.display, text: e.textContent }));
   ok('效果验证区展示', q.display === 'block', q.display);
   ok('质量：3/3 通过', /3\/3 张通过/.test(q.text), q.text.slice(0, 160));

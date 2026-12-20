@@ -97,6 +97,10 @@ window.addEventListener('touchmove',e=>{if(dragging){e.preventDefault();slide(e)
 window.addEventListener('touchend',()=>dragging=false);
 window.addEventListener('touchcancel',()=>dragging=false);'''
 
+# 画布框选/画线：系统手势中断触摸时 touchend 不触发，drawing 状态卡住导致幽灵框
+CANVAS_TOUCH_OLD = "stage.addEventListener('touchstart',down,{passive:false});stage.addEventListener('touchmove',move,{passive:false});window.addEventListener('touchend',up);"
+CANVAS_TOUCH_NEW = "stage.addEventListener('touchstart',down,{passive:false});stage.addEventListener('touchmove',move,{passive:false});window.addEventListener('touchend',up);window.addEventListener('touchcancel',up);"
+
 
 def extract_function_block(html: str, name: str):
     """返回 function name(...) {...} 的起止下标；跳过注释与字符串中的花括号。"""
@@ -192,6 +196,9 @@ def patch_algorithm(html: str) -> str:
 
     # 6) M4 单图对比滑块：拖拽时阻止页面滚动 + touchcancel 复位
     html = replace_once(html, SLIDER_OLD, SLIDER_NEW, '单图对比滑块触摸')
+
+    # 7) 画布触摸中断复位：touchcancel 也调用 up，避免幽灵框/错位
+    html = html.replace(CANVAS_TOUCH_OLD, CANVAS_TOUCH_NEW)
 
     return html
 

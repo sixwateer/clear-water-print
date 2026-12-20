@@ -90,11 +90,17 @@ class WatermarkTemplate:
 class TemplateRegistry:
     """水印模板注册中心。支持内置示例模板与用户自定义模板。"""
 
+    MAX_TEMPLATES = 50  # 防累积内存 DoS：每个 4096² alpha≈64MB，正常工具远用不到 50 个
+
     def __init__(self):
         self._templates: dict[str, WatermarkTemplate] = {}
 
-    def register(self, template: WatermarkTemplate) -> None:
+    def register(self, template: WatermarkTemplate) -> bool:
+        """注册模板；超过数量上限返回 False（不改变既有 id 的更新行为）。"""
+        if template.id not in self._templates and len(self._templates) >= self.MAX_TEMPLATES:
+            return False
         self._templates[template.id] = template
+        return True
 
     def unregister(self, template_id: str) -> None:
         self._templates.pop(template_id, None)

@@ -876,6 +876,12 @@ async def batch_pdf(
         headers["Access-Control-Expose-Headers"] += ",X-Pdf-Quality"
 
     if format == "zip":
+        # 全部失败时与 pdf 分支一致返回 422，避免下载到只有 manifest 的空包。
+        if not png_entries:
+            return JSONResponse(
+                {"ok": False, "error": "所有页面均处理失败，未生成结果", "results": results},
+                status_code=422, headers=headers,
+            )
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for i, png in enumerate(png_entries, start=1):
@@ -950,6 +956,15 @@ def add_template(
         return JSONResponse({"error": "foreground 需为 0-255 范围的 R,G,B 格式"}, status_code=400)
     if width <= 0 or height <= 0:
         return JSONResponse({"error": "width / height 必须大于 0"}, status_code=400)
+    # 安全：模板会分配 (h,w) 的 numpy 数组；无上限时恶意超大尺寸可 OOM 打爆本地服务。
+    # 4096×4096 已远超真实水印模板需求，不影响任何正常使用。
+    _TPL_MAX_SIDE = 4096
+    _TPL_MAX_AREA = 4096 * 4096
+    if width > _TPL_MAX_SIDE or height > _TPL_MAX_SIDE or width * height > _TPL_MAX_AREA:
+        return JSONResponse(
+            {"error": f"模板尺寸过大：单边≤{_TPL_MAX_SIDE}、面积≤{_TPL_MAX_AREA} 像素"},
+            status_code=400,
+        )
     if not 0.0 <= alpha <= 1.0:
         return JSONResponse({"error": "alpha 需在 0~1 之间"}, status_code=400)
     if anchor not in ("bottom_right", "top_right", "bottom_left", "top_left", "center"):
@@ -961,7 +976,11 @@ def add_template(
         template_id, label, (width, height), fg, alpha=alpha,
         anchor=anchor, margin=(margin_x, margin_y),
     )
-    default_registry.register(tpl)
+    if not default_registry.register(tpl):
+        return JSONResponse(
+            {"error": f"模板数量已达上限（{default_registry.MAX_TEMPLATES}），请先删除不用的模板"},
+            status_code=400,
+        )
     return {"ok": True, "template": default_registry.get(template_id) and {
         "id": tpl.id, "label": tpl.label, "size": [width, height],
     }}

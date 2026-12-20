@@ -407,6 +407,7 @@ footer .disc{max-width:620px;margin:0 auto 8px;line-height:1.7}
           <h4>多图批量修复完成</h4>
           <div class="pdf-stat" id="batchImgStat"></div>
           <div class="pdf-err" id="batchImgErr"></div>
+          <label class="verify-toggle"><input type="checkbox" id="batchVerifyCheck">效果验证（逐图检查框内变化/框外不变/笔画保真，ZIP 附 manifest）</label>
           <div class="quality-box" id="batchImgQuality" style="display:none"></div>
           <div class="pdf-actions">
             <button class="btn-primary" style="width:auto;padding:12px 26px" onclick="downloadBatchZip()">下载全部结果（ZIP）</button>
@@ -734,7 +735,7 @@ function up(e){
   S.cur=null;draw();checkReady();
 }
 stage.addEventListener('mousedown',down);stage.addEventListener('mousemove',move);window.addEventListener('mouseup',up);
-stage.addEventListener('touchstart',down,{passive:false});stage.addEventListener('touchmove',move,{passive:false});window.addEventListener('touchend',up);
+stage.addEventListener('touchstart',down,{passive:false});stage.addEventListener('touchmove',move,{passive:false});window.addEventListener('touchend',up);window.addEventListener('touchcancel',up);
 
 $('toolRect').onclick=()=>{
   lineState.tool='rect';lineState.active=false;lineState.pts=[];lineState.sel=null;lineState.act=null;
@@ -1523,7 +1524,9 @@ async function parseSourceFromUrl(){
     $('handle').style.display='none';
     clearTrace();
     $('resultMeta').innerHTML='<b>引擎A · 源头解析</b>：已从分享链接取回平台原图（无损）　<b>处理约束：</b>源头替换，非像素修复';
-    $('imgActions').querySelector('[onclick="downloadResult()"]').style.display='none';
+    // 保留下载按钮并改为"下载原图"：源头解析拿到的无水印原图应可保存（审查 Required #3）
+    const dlBtn=$('imgActions').querySelector('[onclick="downloadResult()"]');
+    if(dlBtn){dlBtn.style.display='';dlBtn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>下载原图'}
     $('compare').classList.add('active');setFlow(4);
     $('compare').scrollIntoView({behavior:'smooth',block:'center'});
     toast('源头解析成功，已取回无水印原图');
@@ -1546,11 +1549,10 @@ async function handlePdf(file){
   $('fileInfo').textContent=`${file.name} · PDF 多页`;
   dz.style.display='none';$('editor').classList.remove('active');
   $('imgActions').style.display='none';$('pdfResult').style.display='block';
-  $('compareBox').style.display='none';
+  $('compare').classList.remove('active');  // PDF 结果在卡片里，隐藏空白对比区
   $('pdfStat').textContent='正在逐页渲染并修复…';$('pdfErr').textContent='';
   $('resultMeta').innerHTML='';setFlow(3);
-  $('compare').classList.add('active');
-  $('compare').scrollIntoView({behavior:'smooth',block:'center'});
+  $('pdfResult').scrollIntoView({behavior:'smooth',block:'center'});
   try{
     const fd=new FormData();
     fd.append('file',file);
@@ -1602,13 +1604,14 @@ async function callBackendBatch(){
   if(!B.serverOnline){toast('批量处理需后端服务运行');return}
   if(!$('authCheck').checked){toast('请先勾选“我确认对此内容拥有处理权”');return}
   const files=B.batchFiles;
-  $('compareBox').style.display='none';$('imgActions').style.display='none';
+  // 批量结果直接展示在批量卡片里，隐藏整个对比区（避免空白对比条）
+  $('compare').classList.remove('active');
+  $('imgActions').style.display='none';
   $('pdfResult').style.display='none';$('batchImgResult').style.display='block';
   $('batchImgStat').textContent=`正在批量处理 ${files.length} 张图…`;
   $('batchImgErr').textContent='';$('batchImgQuality').style.display='none';
   $('resultMeta').innerHTML='';setFlow(3);
-  $('compare').classList.add('active');
-  $('compare').scrollIntoView({behavior:'smooth',block:'center'});
+  $('batchImgResult').scrollIntoView({behavior:'smooth',block:'center'});
   try{
     // 框来自第 1 张画布，按第 1 张尺寸归一化 → 全批共享
     const w=baseImage.width,h=baseImage.height;
@@ -1629,7 +1632,7 @@ async function callBackendBatch(){
     fd.append('prefer_engine','auto');
     fd.append('strict_box','true');
     fd.append('format','zip');
-    const doVerify=$('verifyCheck')&&$('verifyCheck').checked;
+    const doVerify=$('batchVerifyCheck')&&$('batchVerifyCheck').checked;
     if(doVerify)fd.append('verify','true');
     const resp=await fetch(`${CONFIG.apiBase}/api/v2/batch/process`,{method:'POST',body:fd});
     if(!resp.ok){let msg='';try{msg=(await resp.json()).error||''}catch{}throw new Error(msg||`HTTP ${resp.status}`)}
@@ -1677,9 +1680,12 @@ function downloadPdf(){
   const fd=new FormData();
   fd.append('file',B.file);
   fd.append('rects','');
-  fd.append('framework',B.framework==='prompt'?'faint_white':B.framework);
+  // 与 handlePdf 预览完全一致：smart/prompt→faint_white、enhance=false，
+  // 否则下载的成品会按 smart+锐化重算，污染笔画（审查 Required #2）。
+  const pdfFw=(B.framework==='prompt'||B.framework==='smart')?'faint_white':B.framework;
+  fd.append('framework',pdfFw);
   fd.append('strength',String(B.strength));
-  fd.append('enhance',String(B.enhance));
+  fd.append('enhance','false');
   fd.append('face',String(B.face));
   fd.append('authorized','true');
   fd.append('prefer_engine','auto');
@@ -1729,8 +1735,9 @@ box.addEventListener('mousedown',e=>{dragging=true;slide(e)});
 window.addEventListener('mousemove',e=>{if(dragging)slide(e)});
 window.addEventListener('mouseup',()=>dragging=false);
 box.addEventListener('touchstart',e=>{dragging=true;slide(e)},{passive:false});
-window.addEventListener('touchmove',e=>{if(dragging)slide(e)},{passive:false});
+window.addEventListener('touchmove',e=>{if(dragging){e.preventDefault();slide(e)}},{passive:false});
 window.addEventListener('touchend',()=>dragging=false);
+window.addEventListener('touchcancel',()=>dragging=false);
 
 async function checkServer(){
   const el=$('serverStatus'),txt=$('serverStatusText');

@@ -82,7 +82,8 @@ function buildContext() {
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox);
   ['batchImgResult', 'batchImgStat', 'batchImgErr', 'batchImgQuality', 'authCheck',
-   'compareBox', 'imgActions', 'pdfResult', 'serverStatusText', 'verifyCheck', 'compare'].forEach(id => document.getElementById(id));
+   'compareBox', 'imgActions', 'pdfResult', 'serverStatusText', 'batchVerifyCheck', 'compare',
+   'batchImgResult'].forEach(id => document.getElementById(id));
   return { ctx: sandbox, calls, doc: document };
 }
 
@@ -94,7 +95,7 @@ function buildContext() {
   const { ctx, calls, doc } = buildContext();
   ctx.__B.serverOnline = true;
   doc.getElementById('authCheck').checked = true;
-  doc.getElementById('verifyCheck').checked = true;
+  doc.getElementById('batchVerifyCheck').checked = true;
   // 模拟画布：baseImage 720x480，一个归一化前的框（像素坐标）
   ctx.__S.rects = [{ x: 72, y: 48, w: 144, h: 96 }];  // S.scale=1 → 原图坐标即 72,48,144,96
   ctx.__setBase({ width: 720, height: 480 });
