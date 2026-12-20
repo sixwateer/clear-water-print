@@ -25,6 +25,21 @@ GET /video/share/url/parse?url=<分享链接>
 失败：HTTP 200 但 {"code":500,"msg":"..."}（业务失败看 code，不看 HTTP）
 ```
 
+## 第三方 API 回退（小红书强制登录必需）
+
+小红书 2026 年起**强制登录**才能看笔记详情，匿名本地解析基本都会失败（页面不再返回笔记数据）。因此服务支持第三方 API 自动回退：
+
+1. 本地匿名解析先试（零成本）
+2. 失败 → 自动调用云音工坊 API（免登录、免 cookie）
+
+**配置方法**（二选一）：
+- 本目录建 `.env` 文件：`YUNTTS_API_KEY=你的key`
+- 或设环境变量 `YUNTTS_API_KEY`
+
+**获取 key**：https://www.yuntts.com 注册 → 用户中心找 API Key。普通用户每次约 2 解析点数，VIP 免费，解析失败不扣费。
+
+健康检查会显示 `third_party: yuntts` 表示已配置、`not-configured` 表示未配置。
+
 ## 支持范围
 
 - ✅ 小红书图文笔记（含图集，高清无水印地址替换 `ci.xiaohongshu.com/notes_pre_post/`）

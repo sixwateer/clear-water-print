@@ -13,10 +13,36 @@
 启动：py -3 server.py        （监听 127.0.0.1:8001）
 """
 import json
+import os
 import re
 import urllib.request
 from dataclasses import dataclass, field
 from typing import List
+
+# 第三方解析 API 配置（可选）：小红书 2026 年强制登录，匿名本地解析常失败。
+# 配置 YUNTTS_API_KEY 后，本地解析失败会自动回退到云音工坊（免登录、需 API key）。
+# 两种方式配置：①环境变量 YUNTTS_API_KEY ②本目录 .env 文件（已 gitignore，不进版本库）
+def _load_env_file():
+    env_path = os.path.join(os.path.dirname(__file__), ".env")
+    if not os.path.exists(env_path):
+        return
+    try:
+        with open(env_path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k, v = k.strip(), v.strip().strip('"').strip("'")
+                if k and v and k not in os.environ:
+                    os.environ[k] = v
+    except Exception:
+        pass
+
+
+_load_env_file()
+YUNTTS_API_KEY = os.getenv("YUNTTS_API_KEY", "").strip()
+YUNTTS_URL = "https://www.yuntts.com/api/v1/xiaohongshu"
 
 import uvicorn
 import yaml
@@ -108,14 +134,50 @@ def parse_redbook(share_url: str) -> VideoInfo:
     )
 
 
+def _call_yuntts(clean_url: str) -> dict:
+    """调用云音工坊第三方解析 API（免登录），把返回转成我们的 data 结构。"""
+    if not YUNTTS_API_KEY:
+        raise ValueError("未配置 YUNTTS_API_KEY（本地匿名解析失败，需第三方 API 兜底）")
+    body = json.dumps({"url": clean_url}).encode("utf-8")
+    req = urllib.request.Request(
+        YUNTTS_URL, data=body,
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {YUNTTS_API_KEY}"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    if payload.get("code") != 200:
+        raise ValueError(f"第三方解析失败：{payload.get('message') or payload.get('msg') or payload.get('code')}")
+    d = payload.get("data", {}).get("data", {})  # 云音工坊 data.data
+    images = []
+    for item in d.get("images", []):
+        url = item.get("url") or item.get("urlDefault") or ""
+        if url:
+            images.append({"url": url, "live_photo_url": item.get("livePhoto", "")})
+    author = d.get("author", {})
+    return {
+        "video_url": d.get("url", "") if d.get("type") == "0" else "",
+        "cover_url": d.get("cover", ""),
+        "title": d.get("title", ""),
+        "images": images,
+        "author": {"uid": author.get("uid", ""), "name": author.get("name", ""),
+                   "avatar": author.get("avatar", "")},
+        "source": "yuntts",
+    }
+
+
 @app.get("/")
 def health():
-    return {"status": "ok", "service": "parse-video-lite", "support": ["xiaohongshu"]}
+    return {"status": "ok", "service": "parse-video-lite", "support": ["xiaohongshu"],
+            "third_party": "yuntts" if YUNTTS_API_KEY else "not-configured"}
 
 
 @app.get("/video/share/url/parse")
 async def share_url_parse(url: str):
-    """契约与原项目一致：成功 code=200，失败 HTTP 200 但 code=500。"""
+    """契约与原项目一致：成功 code=200，失败 HTTP 200 但 code=500。
+
+    策略：先本地匿名解析（零成本）→ 失败则回退第三方 API（需 YUNTTS_API_KEY）。
+    """
     try:
         url_reg = re.compile(r"http[s]?://[\w.-]+[\w/-]*[\w.-]*\??[\w=&:\-%+]*[/]*")
         found = url_reg.search(url)
@@ -124,10 +186,22 @@ async def share_url_parse(url: str):
         clean_url = found.group()
         if "xiaohongshu.com" not in clean_url and "xhslink.com" not in clean_url:
             raise ValueError("暂不支持该平台，当前仅支持小红书（xiaohongshu.com / xhslink.com）")
-        info = parse_redbook(clean_url)
-        return {"code": 200, "msg": "解析成功", "data": json.loads(json.dumps(info, default=lambda o: o.__dict__))}
     except Exception as e:
         return {"code": 500, "msg": f"{type(e).__name__}: {e}"}
+
+    # 1) 本地解析（零成本）
+    try:
+        info = parse_redbook(clean_url)
+        return {"code": 200, "msg": "解析成功（本地）",
+                "data": json.loads(json.dumps(info, default=lambda o: o.__dict__))}
+    except Exception as local_err:
+        local_msg = f"{type(local_err).__name__}: {local_err}"
+    # 2) 第三方 API 回退（小红书强制登录时本地必失败）
+    try:
+        data = _call_yuntts(clean_url)
+        return {"code": 200, "msg": "解析成功（第三方API）", "data": data}
+    except Exception as api_err:
+        return {"code": 500, "msg": f"本地解析失败（{local_msg}）；第三方回退失败（{type(api_err).__name__}: {api_err}）"}
 
 
 if __name__ == "__main__":
