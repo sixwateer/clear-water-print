@@ -488,17 +488,30 @@ async def batch_process(
         item: dict = {"index": idx, "filename": filename}
         src_bytes: bytes | None = None
         try:
-            if verify:
-                # 先读原图字节做验证基线，随后 seek(0) 复位供 process_fusion 使用。
+            # 读原图字节：verify 需要基线；归一化框也需要按本图尺寸换算。
+            # 随后 seek(0) 复位供 process_fusion 使用。
+            try:
+                src_bytes = await upload.read()
+                await upload.seek(0)
+            except Exception:
+                src_bytes = None
+            # 支持归一化框（0~1）跨页同步：按当前图像素尺寸缩放成绝对像素框。
+            call_rect_json = rect_json
+            if src_bytes is not None and rect_json:
                 try:
-                    src_bytes = await upload.read()
-                    await upload.seek(0)
+                    _rects = json.loads(rect_json)
+                    if _rects and all(pdf_watermark.is_normalized_rect(r) for r in _rects):
+                        with Image.open(io.BytesIO(src_bytes)) as _im:
+                            iw, ih = _im.size
+                        _px = [{"x": r["x"] * iw, "y": r["y"] * ih,
+                                "w": r["w"] * iw, "h": r["h"] * ih} for r in _rects]
+                        call_rect_json = json.dumps(_px, ensure_ascii=False)
                 except Exception:
-                    src_bytes = None
+                    pass
             # 直接复用单图端点：全部参数显式传入，避免直接调用时拿到 Form 哨兵。
             resp = await process_fusion(
                 file=upload,
-                rects=rect_json,
+                rects=call_rect_json,
                 source_url=None,
                 watermark_type="auto",
                 template_id=None,
@@ -540,9 +553,8 @@ async def batch_process(
                 if verify and src_bytes is not None:
                     try:
                         from pipeline.quality_verify import verify_repair
-                        rects_px = json.loads(rect_json) if rect_json else []
-                        if isinstance(rects_px, dict):  # 按文件名格式取当前文件
-                            rects_px = rects_px.get(filename, [])
+                        # call_rect_json 已是像素坐标（归一化框在上方按本图尺寸换算过）
+                        rects_px = json.loads(call_rect_json) if call_rect_json else []
                         q = verify_repair(src_bytes, resp.body, rects_px,
                                           framework=resp.headers.get("X-Framework-Used") or "smart")
                         item["quality"] = q
@@ -572,6 +584,18 @@ async def batch_process(
 
     succeeded = sum(1 for r in results if r["status"] == "succeeded")
     failed = len(results) - succeeded
+    zip_headers = {}
+    if verify:
+        # 逐图质量放响应头，供前端批量结果区展示（与 batch/pdf 的 X-Pdf-Quality 对齐）
+        qreport = [
+            {"index": r["index"],
+             "verdict": r.get("quality", {}).get("verdict"),
+             "changed_in_box": r.get("quality", {}).get("changed_in_box"),
+             "changed_outside_box": r.get("quality", {}).get("changed_outside_box"),
+             "stroke_preserved": r.get("quality", {}).get("stroke_preserved")}
+            for r in results if r["status"] == "succeeded"
+        ]
+        zip_headers["X-Batch-Quality"] = json.dumps(qreport, ensure_ascii=True)
 
     if format == "zip":
         buf = io.BytesIO()
@@ -592,7 +616,8 @@ async def batch_process(
                 "X-Batch-Count": str(len(results)),
                 "X-Batch-Succeeded": str(succeeded),
                 "X-Batch-Failed": str(failed),
-                "Access-Control-Expose-Headers": "X-Batch-Count,X-Batch-Succeeded,X-Batch-Failed",
+                **zip_headers,
+                "Access-Control-Expose-Headers": "X-Batch-Count,X-Batch-Succeeded,X-Batch-Failed,X-Batch-Quality",
             },
         )
 

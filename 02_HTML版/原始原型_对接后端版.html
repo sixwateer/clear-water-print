@@ -270,7 +270,7 @@ footer .disc{max-width:620px;margin:0 auto 8px;line-height:1.7}
           <h3>拖拽图片 / PDF 到这里，或点击上传</h3>
           <p><span class="browse">选择文件</span> · 支持 JPG / PNG / WEBP / PDF 多页</p>
           <div class="file-types">建议单张 ≤ 20MB · 图片走本地内核，PDF 与源头解析走后端</div>
-          <input type="file" id="fileInput" accept="image/*,application/pdf" hidden>
+          <input type="file" id="fileInput" accept="image/*,application/pdf" multiple hidden>
           <div class="drop-divider">或粘贴分享链接（源头解析）</div>
           <div class="source-zone" onclick="event.stopPropagation()">
             <div class="source-row">
@@ -403,6 +403,16 @@ footer .disc{max-width:620px;margin:0 auto 8px;line-height:1.7}
             <button class="btn-ghost" style="padding:12px 22px" onclick="downloadPdfZip()">下载逐页 PNG（ZIP）</button>
           </div>
         </div>
+        <div class="pdf-result" id="batchImgResult" style="display:none">
+          <h4>多图批量修复完成</h4>
+          <div class="pdf-stat" id="batchImgStat"></div>
+          <div class="pdf-err" id="batchImgErr"></div>
+          <div class="quality-box" id="batchImgQuality" style="display:none"></div>
+          <div class="pdf-actions">
+            <button class="btn-primary" style="width:auto;padding:12px 26px" onclick="downloadBatchZip()">下载全部结果（ZIP）</button>
+            <button class="btn-ghost" style="padding:12px 22px" onclick="nextImage()">换下一批</button>
+          </div>
+        </div>
         <div class="trace-box" id="traceBox" style="display:none"></div>
       </div>
     </div>
@@ -460,7 +470,8 @@ const HANDLE=8, HIT=12, MIN_BOX=8, HANDLES=['nw','n','ne','e','se','s','sw','w']
 const B={
   file:null, framework:'smart', promptText:'', promptInfo:null,
   engine:'opencv', enhance:true, face:false, strength:2, authorized:false,
-  serverOnline:false, engines:[], detection:null, lastResult:null
+  serverOnline:false, engines:[], detection:null, lastResult:null,
+  batchFiles:[]   // 多图批量：>1 张图片时保存列表，单图时为 []
 };
 const $ = id => document.getElementById(id);
 const click = (id,fn) => { const el=$(id); if(el) el.onclick=fn; };
@@ -475,8 +486,32 @@ const dz=$('dropzone'), fi=$('fileInput');
 dz.onclick=()=>fi.click();
 dz.ondragover=e=>{e.preventDefault();dz.classList.add('drag')};
 dz.ondragleave=()=>dz.classList.remove('drag');
-dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');if(e.dataTransfer.files[0])loadFile(e.dataTransfer.files[0])};
-fi.onchange=e=>{if(e.target.files[0])loadFile(e.target.files[0])};
+dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');if(e.dataTransfer.files.length)loadFiles(Array.from(e.dataTransfer.files))};
+fi.onchange=e=>{if(e.target.files.length)loadFiles(Array.from(e.target.files))};
+
+// 多图入口：≥2 张图片走批量；1 张（或 1 个 PDF）走原单图流程。
+function loadFiles(files){
+  const pdfs=files.filter(f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name));
+  const images=files.filter(f=>f.type.startsWith('image/'));
+  if(pdfs.length||images.length<=1){
+    B.batchFiles=[];
+    if(pdfs.length)loadFile(pdfs[0]);
+    else if(images.length)loadFile(images[0]);
+    else toast('请选择图片或 PDF 文件');
+    return;
+  }
+  // 多张图片：保存列表，第一张进画布供拖框，之后走批量 API
+  B.batchFiles=images;
+  B.pdfMode=false;
+  const first=images[0];
+  const reader=new FileReader();
+  reader.onload=ev=>{
+    loadImageSrc(ev.target.result,first.name);
+    $('fileInfo').textContent=`共 ${images.length} 张 · 第 1 张画布拖框后批量处理`;
+    toast(`已载入 ${images.length} 张图，在第 1 张拖框后点修复即批量处理全部`);
+  };
+  reader.readAsDataURL(first);
+}
 
 function loadFile(file){
   // PDF：走后端多页批量链路（不在单图画布展示）
@@ -499,7 +534,9 @@ function loadImageSrc(src,name){
     S.rects=[];S.resultData=null;
     lineState.shapes=[];lineState.pts=[];lineState.active=false;lineState.sel=null;lineState.act=null;
     B.detection=null;B.lastResult=null;
-    $('fileInfo').textContent=`${name} · ${img.width}×${img.height}`;
+    $('fileInfo').textContent=(B.batchFiles&&B.batchFiles.length>1)
+      ? `共 ${B.batchFiles.length} 张 · 第 1 张已载入，拖框后批量处理`
+      : `${name} · ${img.width}×${img.height}`;
     dz.style.display='none';$('editor').classList.add('active');
     clearDetect();
     setFlow(2);draw();checkReady();
@@ -1315,6 +1352,8 @@ async function onBoxReady(){
    ============================================================ */
 $('btnProcess').onclick=async()=>{
   if(!baseImage||(!S.rects.length&&!lineState.shapes.length))return;
+  // 多图批量：走 /api/v2/batch/process，框一次全页同步；单图保持原路径不变。
+  if(B.batchFiles&&B.batchFiles.length>1){await callBackendBatch();return}
   const t0=performance.now();
   setFlow(3);$('btnProcess').disabled=true;$('btnText').textContent='修复中…';
   await new Promise(r=>setTimeout(r,30));
@@ -1554,6 +1593,82 @@ async function handlePdf(file){
     toast('PDF 处理失败：'+(err.message||''));
   }
 }
+/* ============================================================
+   多图批量：走 /api/v2/batch/process，第一张拖的框归一化后应用到全部图
+   ============================================================ */
+let B_BATCH_ZIP=null;
+async function callBackendBatch(){
+  await checkServer();
+  if(!B.serverOnline){toast('批量处理需后端服务运行');return}
+  if(!$('authCheck').checked){toast('请先勾选“我确认对此内容拥有处理权”');return}
+  const files=B.batchFiles;
+  $('compareBox').style.display='none';$('imgActions').style.display='none';
+  $('pdfResult').style.display='none';$('batchImgResult').style.display='block';
+  $('batchImgStat').textContent=`正在批量处理 ${files.length} 张图…`;
+  $('batchImgErr').textContent='';$('batchImgQuality').style.display='none';
+  $('resultMeta').innerHTML='';setFlow(3);
+  $('compare').classList.add('active');
+  $('compare').scrollIntoView({behavior:'smooth',block:'center'});
+  try{
+    // 框来自第 1 张画布，按第 1 张尺寸归一化 → 全批共享
+    const w=baseImage.width,h=baseImage.height;
+    const rects=S.rects.map(r=>({
+      x:+(r.x/S.scale/w).toFixed(6), y:+(r.y/S.scale/h).toFixed(6),
+      w:+(r.w/S.scale/w).toFixed(6), h:+(r.h/S.scale/h).toFixed(6)
+    }));
+    const fw=(B.framework==='prompt'||B.framework==='smart')?'faint_white':B.framework;
+    const fd=new FormData();
+    files.forEach(f=>fd.append('files',f));
+    fd.append('rects',JSON.stringify(rects));
+    fd.append('framework',fw);
+    fd.append('prompt',B.promptText||'');
+    fd.append('strength',String(B.strength));
+    fd.append('enhance','false');   // 浅灰场景关锐化，保深墨笔画
+    fd.append('face',String(B.face));
+    fd.append('authorized','true');
+    fd.append('prefer_engine','auto');
+    fd.append('strict_box','true');
+    fd.append('format','zip');
+    const doVerify=$('verifyCheck')&&$('verifyCheck').checked;
+    if(doVerify)fd.append('verify','true');
+    const resp=await fetch(`${CONFIG.apiBase}/api/v2/batch/process`,{method:'POST',body:fd});
+    if(!resp.ok){let msg='';try{msg=(await resp.json()).error||''}catch{}throw new Error(msg||`HTTP ${resp.status}`)}
+    const blob=await resp.blob();
+    B_BATCH_ZIP=blob;
+    const n=resp.headers.get('X-Batch-Count')||String(files.length);
+    const okN=resp.headers.get('X-Batch-Succeeded')||'?';
+    const badN=resp.headers.get('X-Batch-Failed')||'0';
+    $('batchImgStat').innerHTML=`<b>共 ${n} 张</b> · 成功 ${okN} 张 · 失败 ${badN} 张 · 框架 ${(FRAMEWORKS[fw]||{}).label||fw}`;
+    if(doVerify&&resp.headers.get('X-Batch-Quality')){
+      try{
+        const q=JSON.parse(resp.headers.get('X-Batch-Quality'));
+        renderBatchQuality(q);
+      }catch{}
+    }
+    setFlow(4);toast(`批量完成 · ${okN}/${n} 张`);
+  }catch(err){
+    console.warn('批量处理失败',err);
+    $('batchImgStat').textContent='批量处理失败';
+    $('batchImgErr').textContent=err.message||'请检查后端服务';
+    toast('批量处理失败：'+(err.message||''));
+  }
+}
+function renderBatchQuality(items){
+  const box=$('batchImgQuality');if(!box||!items||!items.length)return;
+  const pass=items.filter(q=>q.verdict==='pass').length;
+  const cls=v=>v==='pass'?'q-pass':(v&&/violated|damaged/.test(v)?'q-bad':'q-warn');
+  box.innerHTML='<div style="font-weight:500;margin-bottom:6px">效果验证：'+pass+'/'+items.length+
+    ' 张通过（框外零改动 + 笔画保真 + 框内生效）</div>'+
+    items.map(q=>'<div class="'+cls(q.verdict)+'">第 '+(q.index+1)+' 张 · '+(q.verdict||'—')+
+      ' · 框内变化 '+(q.changed_in_box||0)+' · 框外 '+(q.changed_outside_box||0)+
+      ' · 笔画保真 '+(q.stroke_preserved?'是':'否')+'</div>').join('');
+  box.style.display='block';
+}
+function downloadBatchZip(){
+  if(!B_BATCH_ZIP){toast('请先批量处理');return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(B_BATCH_ZIP);
+  a.download='净像_批量结果.zip';a.click();toast('批量结果已导出');
+}
 function escFramework(fd){const v=fd.get('framework');return (FRAMEWORKS[v]||{}).label||v||'默认'}
 function downloadPdf(){
   // 再请求一次 format=pdf 拿合成 PDF（与 ZIP 同参数，保证同批修复结果）
@@ -1653,18 +1768,19 @@ function downloadResult(){
 }
 function nextImage(){
   // PDF / 源头解析模式：回到上传区（那里有链接框），而不是直接开文件选择
-  if(B.pdfMode||B_SOURCE_URL){resetAll();return}
+  if(B.pdfMode||B_SOURCE_URL||(B.batchFiles&&B.batchFiles.length>1)){resetAll();return}
   $('fileInput').value='';$('fileInput').click();
 }
 function resetAll(){
   S.rects=[];S.resultData=null;
   lineState.shapes=[];lineState.pts=[];lineState.active=false;lineState.sel=null;lineState.act=null;
   B.detection=null;B.lastResult=null;B.file=null;B.pdfMode=false;
-  B_SOURCE_URL=null;B_PDF=null;
+  B_SOURCE_URL=null;B_PDF=null;B.batchFiles=[];B_BATCH_ZIP=null;
   $('editor').classList.remove('active');$('compare').classList.remove('active');
   dz.style.display='flex';$('fileInput').value='';$('fileInfo').textContent='尚未选择文件';
   // 恢复图片模式 UI（从 PDF / 源头解析切回）
   $('imgActions').style.display='flex';$('pdfResult').style.display='none';
+  $('batchImgResult').style.display='none';
   $('compareBox').style.display='block';$('handle').style.display='';
   const dr=$('imgActions').querySelector('[onclick="downloadResult()"]');if(dr)dr.style.display='';
   clearDetect();$('resultMeta').innerHTML='';

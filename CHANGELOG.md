@@ -4,6 +4,25 @@
 
 ---
 
+## v3.2 · 2026-12-20 — 后端版页面支持多图批量（拖多张不再只处理一张）
+
+### 问题
+后端版 HTML 拖多张图片只处理第一张（`fileInput` 无 multiple、`files[0]`）。
+
+### 修改
+- `fileInput` 加 `multiple`；`ondrop`/`onchange` 用全部文件：≥2 张图走批量，1 张/PDF 走原路径。
+- 新增 `callBackendBatch()`：第一张画布拖框 → 归一化 → 调 `/api/v2/batch/process`（format=zip、enhance=false、framework 默认 faint_white、verify 可选），展示逐图结果+质量，下载 ZIP。
+- 新增批量结果卡片、质量区、下载函数；切换/重置清理批量状态。
+- 后端配套：`/batch/process` 支持**归一化框按每张图尺寸换算成像素框**（跨图同步），zip 响应加 `X-Batch-Quality` 头。
+
+### 验证
+- 新增 `test_backend_multi_image.js` 11/11（UI/请求契约/归一化框/质量渲染）。
+- 新增 `test_backend_multi_image_e2e.js` 真实 3 图联调 5/5（导入/批量结果/质量 3/3 pass）。
+- 后端全量 144/144；页面四套 62/62。
+- 联调中抓到并修复 2 个 bug：批处理归一化框未转像素（导致 no_change）、缺 X-Batch-Quality 头。
+
+---
+
 ## v3.1 · 2026-12-20 — 后端版页面接入 v3.0 能力（效果验证/可追踪错误）
 
 ### 问题
