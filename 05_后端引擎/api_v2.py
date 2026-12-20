@@ -1044,6 +1044,21 @@ async def _build_context(
 
     # prompt 框架在此解析为实际算法；其余框架保持用户所选
     framework_used, _fw_info = resolve_framework(framework, prompt)
+    # auto 分流：让 detect 真正驱动算法选择（进攻审查 Required）。
+    # 浅灰水印→faint、纹理背景→texture、纯色/渐变→smart。用户显式选框架时不受影响。
+    auto_reason = None
+    if framework in ("auto", "") and image is not None and rect_list:
+        try:
+            _det = _detect_one(image, rect_list[0])
+            _suggest = _det.get("suggest_framework")
+            if _suggest in FRAMEWORK_LABEL:
+                framework_used = _suggest
+                auto_reason = {"from": "auto", "suggest": _suggest,
+                               "faint_ratio": _det.get("faint_ratio"),
+                               "content_type": _det.get("content_type")}
+        except Exception:
+            pass  # 识别失败保持 smart，不影响主流程
+    _fw_info["auto_reason"] = auto_reason
     ctx = ProcessContext(
         image=image,
         source_url=source_url,
@@ -1171,7 +1186,9 @@ async def process_fusion(
             {"task_id": result.task_id, **result.to_dict()}, status_code=422
         )
 
-    framework_used, prompt_info = resolve_framework(framework, prompt)
+    # 用 _build_context 已决定的 framework（含 auto 分流结果），不要重新 resolve 覆盖。
+    framework_used = getattr(ctx, "framework", None) or resolve_framework(framework, prompt)[0]
+    prompt_info = resolve_framework(framework, prompt)[1]  # 仅文案意图，算法已由 ctx.framework 决定
     # strict_box 的写回边界永远是用户原始框，不能被 AI 检测框扩大。
     user_rects = getattr(ctx, "user_rects", None) or ctx.rects
     strict_applied = bool(strict_box and ctx.image is not None and user_rects)

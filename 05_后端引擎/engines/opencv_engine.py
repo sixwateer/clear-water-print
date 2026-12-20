@@ -268,6 +268,9 @@ class OpenCVEngine(BaseEngine):
 
         # 与前端 faint_engine.js 同口径：d>=6 全量拉白、整段浅灰带 d∈[3,55] 不衰减，
         # 修复 taper 在 d∈[35,55] 的"淡了但还看得见"残影。深墨笔画(gray<150)仍硬保护。
+        # 与前端 faint_engine.js / 小程序 inpaint.js 同口径：DIV=3（d≥6 全拉白）。
+        # 曾试 DIV=8 让边缘软过渡，但实测 p7 残留 56px/p8 残留 41px（用户反馈的
+        # "第7页往后还有淡影"），违背"去净"核心诉求，故回退到 3。
         d_lo, alpha_div = 3.0, 3.0
         t_hi, soft_from = 55.0, 55.0
         base = np.clip((d - d_lo) / alpha_div, 0.0, 1.0).astype(np.float32)

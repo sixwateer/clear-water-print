@@ -18,7 +18,7 @@
   if (window.__JX_FAINT__) return;
 
   var RADIUS = 10;          // 21×21 结构元
-  var D_LO = 3, DIV = 3;    // base = clip((d-3)/3, 0, 1)：d≥6 即全量拉白，消除低暗度残影
+  var D_LO = 3, DIV = 3;    // base = clip((d-3)/3, 0, 1)：d≥6 全量拉白，确保浅灰水印去净（用户反馈"淡了还看得见"）
   // SOFT_FROM 提到 HARD_STOP：faint 对整段浅灰带 d∈[3,55] 完全拉白，
   // 去掉原 taper 在 d∈[35,55] 的"淡化但看不见"残影（用户反馈"淡了还看得见"）。
   var SOFT_FROM = 55, HARD_STOP = 55;

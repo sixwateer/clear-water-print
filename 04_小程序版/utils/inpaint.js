@@ -384,19 +384,29 @@ function textWatermarkRemove(imageData, rects) {
 }
 
 /**
+ * 局部窗口诊断信息（供内存回归测试断言"局部数组 << 全图"）。
+ * 每次调用 faintWatermarkRemove 后更新：lastLocalN=局部窗口像素数，lastFullN=全图像素数。
+ */
+const faintDiag = { lastLocalN: 0, lastFullN: 0, lastBox: null };
+
+/**
  * 浅色淡水印去除（faint 框架专用，纯本地）：只重建浅灰带像素，
  * 完整保留深色笔画与纸面纹理——平台角标 / AI 生成标识 / 半透明浅灰水印。
  *
- * 与后端 _faint_watermark_remove 同口径：
- *   局部纸面基线（21x21 邻域最亮值）→ 暗度差 d = bg - gray →
+ * 与 H5 faint_engine.js（localBox/buildLocal/colMax）同口径：
+ *   **只在所有 rects 并集外接框外扩 R=10 的局部窗口 (sw×sh) 上计算**，
+ *   不再对全图 W×H 分配 9 个 Float32Array——4000×3000 图从 ~432MB 降到
+ *   局部框尺寸级别，解决小程序大图 OOM。
+ *   外扩 10px 恰好覆盖 21×21 结构元半径：框内任一像素的邻域采样全部落在
+ *   局部窗口内，故框内结果与旧"全图口径"逐字节等价（含边界 clamp 语义）。
+ *
+ *   局部纸面基线（21x21 邻域最亮值，先横后纵可分离 max）→ 暗度差 d=bg-gray →
  *   只硬保护真实笔画核心（gray<150，不外扩）→ d∈[3,55] 按
  *   base × taper 软权重把像素拉回纸面基线：
- *     base  = clip((d-3)/8, 0, 1)：越暗权重越高；
- *     taper：d≤35 全权重，35~55 线性衰减到 0，d>55 不动（保护笔画抗锯齿边缘）。
- * 写回严格限制在 rects 内，框外逐字节不变。
- *
- * 注意：21x21 邻域最亮值用"膨胀"语义近似——即邻域内最大灰度。这里用
- * 局部窗口 max 滤波实现，与后端 cv2.dilate(MORPH_RECT, 21x21) 一致。
+ *     base  = clip((d-3)/3, 0, 1)；taper：d≤55 全权重（整段浅灰带完全拉白）。
+ *   faint_white 二值口径：gray>=210 且 d∈[2,60] 拉白，避免白衣物高光(d≈0)误改。
+ *   逐通道纸面基线 bgR/bgG/bgB 保留，照片浅灰水印按真实纸面色回填不偏色。
+ *   写回严格限制在 rects 内，框外逐字节不变。
  *
  * @param {ImageData} imageData
  * @param {Array} rects 原图像素坐标框
@@ -405,90 +415,122 @@ function faintWatermarkRemove(imageData, rects, mode) {
   const data = imageData.data, W = imageData.width, H = imageData.height;
   if (!rects || !rects.length) return imageData;
   const whiteMode = (mode === 'faint_white' || mode === 'white');
+  const R = 10;
+  const dLo = 3, div = 3, softFrom = 55, hardStop = 55;
+  const WHITE_K = 210;  // faint_white 二值阈值
 
-  // 1) 灰度
-  const gray = new Float32Array(W * H);
-  for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
-    gray[i] = data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114;
+  // 1) 把所有 rect 裁到图内，求并集外接框，再外扩 R=10 得到局部窗口（等同 H5 localBox）。
+  //    外扩 10px 正好覆盖 21×21 半径，保证框内采样与全图口径等价；边界 clamp 到图内。
+  let sx = W, sy = H, ex = 0, ey = 0;
+  const rs = [];
+  for (let k = 0; k < rects.length; k++) {
+    const r = rects[k];
+    if (!r) continue;
+    const x1 = Math.max(0, Math.min(W, Math.round(r.x || 0)));
+    const y1 = Math.max(0, Math.min(H, Math.round(r.y || 0)));
+    const x2 = Math.max(0, Math.min(W, Math.round((r.x || 0) + (r.w || 0))));
+    const y2 = Math.max(0, Math.min(H, Math.round((r.y || 0) + (r.h || 0))));
+    if (x2 <= x1 || y2 <= y1) continue;
+    rs.push({ x1: x1, y1: y1, x2: x2, y2: y2 });
+    if (x1 < sx) sx = x1;
+    if (y1 < sy) sy = y1;
+    if (x2 > ex) ex = x2;
+    if (y2 > ey) ey = y2;
+  }
+  if (!rs.length) return imageData;
+  sx = Math.max(0, sx - R); sy = Math.max(0, sy - R);
+  ex = Math.min(W, ex + R); ey = Math.min(H, ey + R);
+  const sw = ex - sx, sh = ey - sy;
+  if (sw <= 0 || sh <= 0) return imageData;
+  const N = sw * sh;
+  // 诊断：记录局部窗口规模（测试断言 N << W*H）
+  faintDiag.lastLocalN = N; faintDiag.lastFullN = W * H;
+  faintDiag.lastBox = { sx: sx, sy: sy, ex: ex, ey: ey, sw: sw, sh: sh };
+
+  // 2) 局部灰度（Float32，公式与旧全图口径完全一致，逐字节等价）
+  const gray = new Float32Array(N);
+  for (let ly = 0; ly < sh; ly++) {
+    const srcRow = (sy + ly) * W, dstRow = ly * sw;
+    for (let lx = 0; lx < sw; lx++) {
+      const c = (srcRow + sx + lx) * 4;
+      gray[dstRow + lx] = data[c] * 0.299 + data[c + 1] * 0.587 + data[c + 2] * 0.114;
+    }
   }
 
-  // 2) 局部纸面基线 bg = 21x21 邻域最大灰度（等价后端 dilate 21x21）。
-  //    用可分离的滑动窗口 max 滤波：先横向、再纵向，各半径 10（共 21）。
-  //    同时算逐通道基线 bgR/bgG/bgB，用于按真实纸面色回填（避免彩色纸面偏色）。
-  const R = 10;
-  const bgGray = new Float32Array(W * H);
-  const bgR = new Float32Array(W * H);
-  const bgG = new Float32Array(W * H);
-  const bgB = new Float32Array(W * H);
-  const tmpH = new Float32Array(W * H);
-  const tmpHR = new Float32Array(W * H);
-  const tmpHG = new Float32Array(W * H);
-  const tmpHB = new Float32Array(W * H);
-  // 横向 max
-  for (let y = 0; y < H; y++) {
-    const row = y * W;
-    for (let x = 0; x < W; x++) {
+  // 3) 局部 21×21 滑动最大值（可分离：先横后纵），gray/R/G/B 四路。
+  //    语义等同 H5 buildLocal + colMax；边界 clamp 在局部窗口，因外扩 10px，
+  //    框内像素采样集合与全图口径一致。仍用与旧实现相同的朴素 max 循环，
+  //    保证与全图口径逐字节等价（而非近似）。
+  const tmpH = new Float32Array(N), tmpHR = new Float32Array(N),
+        tmpHG = new Float32Array(N), tmpHB = new Float32Array(N);
+  const bgGray = new Float32Array(N), bgR = new Float32Array(N),
+        bgG = new Float32Array(N), bgB = new Float32Array(N);
+  // 横向 max（局部坐标 clamp 到 [0, sw-1]）
+  for (let ly = 0; ly < sh; ly++) {
+    const row = ly * sw, srcRow = (sy + ly) * W + sx;
+    for (let lx = 0; lx < sw; lx++) {
       let mg = 0, mr = 0, mgg = 0, mb = 0;
-      const lo = Math.max(0, x - R), hi = Math.min(W - 1, x + R);
+      const lo = Math.max(0, lx - R), hi = Math.min(sw - 1, lx + R);
       for (let q = lo; q <= hi; q++) {
         const p = row + q, v = gray[p]; if (v > mg) mg = v;
-        const c = p * 4;
+        const c = (srcRow + q) * 4;
         if (data[c] > mr) mr = data[c];
         if (data[c + 1] > mgg) mgg = data[c + 1];
         if (data[c + 2] > mb) mb = data[c + 2];
       }
-      tmpH[row + x] = mg; tmpHR[row + x] = mr; tmpHG[row + x] = mgg; tmpHB[row + x] = mb;
+      tmpH[row + lx] = mg; tmpHR[row + lx] = mr; tmpHG[row + lx] = mgg; tmpHB[row + lx] = mb;
     }
   }
-  // 纵向 max
-  for (let x = 0; x < W; x++) {
-    for (let y = 0; y < H; y++) {
+  // 纵向 max（局部坐标 clamp 到 [0, sh-1]）
+  for (let lx = 0; lx < sw; lx++) {
+    for (let ly = 0; ly < sh; ly++) {
       let mg = 0, mr = 0, mgg = 0, mb = 0;
-      const lo = Math.max(0, y - R), hi = Math.min(H - 1, y + R);
+      const lo = Math.max(0, ly - R), hi = Math.min(sh - 1, ly + R);
       for (let q = lo; q <= hi; q++) {
-        const p = q * W + x;
+        const p = q * sw + lx;
         if (tmpH[p] > mg) mg = tmpH[p];
         if (tmpHR[p] > mr) mr = tmpHR[p];
         if (tmpHG[p] > mgg) mgg = tmpHG[p];
         if (tmpHB[p] > mb) mb = tmpHB[p];
       }
-      bgGray[y * W + x] = mg; bgR[y * W + x] = mr; bgG[y * W + x] = mgg; bgB[y * W + x] = mb;
+      const k = ly * sw + lx;
+      bgGray[k] = mg; bgR[k] = mr; bgG[k] = mgg; bgB[k] = mb;
     }
   }
 
-  // 3) 框 mask（严格限制在 rects 内）
-  const box = new Uint8Array(W * H);
-  for (let k = 0; k < rects.length; k++) {
-    const r = rects[k];
-    const x1 = Math.max(0, Math.round(r.x)), y1 = Math.max(0, Math.round(r.y));
-    const x2 = Math.min(W, Math.round(r.x + r.w)), y2 = Math.min(H, Math.round(r.y + r.h));
-    for (let yy = y1; yy < y2; yy++) for (let xx = x1; xx < x2; xx++) box[yy * W + xx] = 1;
+  // 4) 框 mask（严格限制在 rects 内，映射到局部坐标）
+  const box = new Uint8Array(N);
+  for (let k = 0; k < rs.length; k++) {
+    const r = rs[k];
+    for (let y = r.y1; y < r.y2; y++) for (let x = r.x1; x < r.x2; x++) {
+      box[(y - sy) * sw + (x - sx)] = 1;
+    }
   }
 
-  // 4) 暗度差 d 与软权重 alpha（逐像素，就地写回，用逐通道纸面基线回填）
-  //    口径与前端 faint_engine.js / 后端 opencv_engine.py 一致：div=3/softFrom=55，
-  //    整段浅灰带完全拉白，消除"淡了但还看得见"的残影。
-  const dLo = 3, div = 3, softFrom = 55, hardStop = 55;
-  const WHITE_K = 210;  // faint_white 二值阈值
-  for (let i = 0; i < W * H; i++) {
-    if (!box[i]) continue;
-    const d = bgGray[i] - gray[i];
-    if (gray[i] < 150) continue; // 硬保护真实笔画核心
-    let a;
-    if (whiteMode) {
-      // faint_white：gray>=210 且 d∈[2,60] 才拉白，避免把白衣物高光(d≈0)误改
-      a = (gray[i] >= WHITE_K && d >= 2 && d <= 60) ? 1 : 0;
-    } else {
-      if (d < dLo || d > hardStop) continue;
-      const base = Math.min(1, (d - dLo) / div);
-      const taper = d <= softFrom ? 1 : Math.max(0, (hardStop - d) / (hardStop - softFrom));
-      a = base * taper;
+  // 5) 暗度差 d 与软权重 alpha（逐像素就地写回，逐通道纸面基线回填）
+  for (let ly = 0; ly < sh; ly++) {
+    for (let lx = 0; lx < sw; lx++) {
+      const k = ly * sw + lx;
+      if (!box[k]) continue;
+      const g = gray[k];
+      if (g < 150) continue; // 硬保护真实笔画核心（逐字节不变）
+      const d = bgGray[k] - g;
+      let a;
+      if (whiteMode) {
+        // faint_white：gray>=210 且 d∈[2,60] 才拉白，避免白衣物高光(d≈0)误改
+        a = (g >= WHITE_K && d >= 2 && d <= 60) ? 1 : 0;
+      } else {
+        if (d < dLo || d > hardStop) continue;
+        const base = Math.min(1, (d - dLo) / div);
+        const taper = d <= softFrom ? 1 : Math.max(0, (hardStop - d) / (hardStop - softFrom));
+        a = base * taper;
+      }
+      if (a <= 0) continue;
+      const c = ((sy + ly) * W + sx + lx) * 4;
+      data[c] = data[c] * (1 - a) + bgR[k] * a;
+      data[c + 1] = data[c + 1] * (1 - a) + bgG[k] * a;
+      data[c + 2] = data[c + 2] * (1 - a) + bgB[k] * a;
     }
-    if (a <= 0) continue;
-    const c = i * 4;
-    data[c] = data[c] * (1 - a) + bgR[i] * a;
-    data[c + 1] = data[c + 1] * (1 - a) + bgG[i] * a;
-    data[c + 2] = data[c + 2] * (1 - a) + bgB[i] * a;
   }
   return imageData;
 }
@@ -535,4 +577,4 @@ function injectTextureDetail(work, W, H, x, y, w, h, src) {
   }
 }
 
-module.exports = { repair, repairStrict, injectTextureDetail, laplaceFill, averageFill, textWatermarkRemove, faintWatermarkRemove };
+module.exports = { repair, repairStrict, injectTextureDetail, laplaceFill, averageFill, textWatermarkRemove, faintWatermarkRemove, faintDiag };

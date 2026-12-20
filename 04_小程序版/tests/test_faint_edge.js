@@ -137,5 +137,45 @@ check('触边内缩：贴左上角框不再被最外沿暗边污染', function (
   assert.ok(mean > 150, `触边修复区偏暗，均值 ${mean.toFixed(1)}（应 >150）`);
 });
 
+check('faint：局部窗口与全图口径逐字节等价（框内/框外/深墨一致）', function () {
+  const { faintRef } = require('./_faint_ref.js');
+  let seed = 12345;
+  function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+  const W = 180, H = 140;
+  const rects = [{ x: 30, y: 25, w: 50, h: 40 }, { x: 90, y: 70, w: 35, h: 30 }];
+  const data = new Uint8ClampedArray(W * H * 4);
+  // 白纸 + 随机浅灰水印 + 深色笔画混合
+  for (let i = 0; i < W * H; i++) {
+    const c = i * 4;
+    const v = rnd() < 0.5 ? 252 : (rnd() < 0.5 ? 230 : 40);
+    data[c] = v; data[c + 1] = v; data[c + 2] = v; data[c + 3] = 255;
+  }
+  const ref = { width: W, height: H, data: new Uint8ClampedArray(data) };
+  const got = { width: W, height: H, data: new Uint8ClampedArray(data) };
+  faintRef(ref, rects, 'faint');
+  inpaint.faintWatermarkRemove(got, rects, 'faint');
+  let diff = 0;
+  for (let i = 0; i < data.length; i++) if (ref.data[i] !== got.data[i]) diff++;
+  assert.strictEqual(diff, 0, `局部窗口与全图口径有 ${diff} 字节差异`);
+});
+
+check('faint：大图只分配局部窗口（内存 << 全图，杜绝 OOM）', function () {
+  const W = 2000, H = 1500;
+  const data = new Uint8ClampedArray(W * H * 4); // 12MB 图，全图像素 300 万
+  data.fill(252);
+  const img = { width: W, height: H, data: data };
+  // 右下角小框（模拟平台角标），局部窗口应远小于全图
+  inpaint.faintWatermarkRemove(img, [{ x: 1900, y: 1400, w: 60, h: 60 }], 'faint');
+  const d = inpaint.faintDiag;
+  assert.strictEqual(d.lastFullN, W * H, '全图像素数记录错误');
+  // 小框局部窗口（含 10px 外扩）应 < 全图 1%
+  assert.ok(d.lastLocalN < d.lastFullN * 0.01,
+    `局部窗口过大：${d.lastLocalN} / ${d.lastFullN}`);
+  // 旧实现会分配 9 个 Float32Array(W*H) ≈ 9*4*3e6 ≈ 108MB；新实现单数组按局部 N 计
+  const oldBytes = 9 * 4 * d.lastFullN;
+  const newBytes = 9 * 4 * d.lastLocalN;
+  assert.ok(newBytes < oldBytes * 0.01, '内存未显著下降');
+});
+
 console.log(`\n合计 ${pass + fail} 项，PASS ${pass}，FAIL ${fail}`);
 process.exit(fail ? 1 : 0);

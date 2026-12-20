@@ -36,6 +36,13 @@
   /* ---------------- 基础工具 ---------------- */
   function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  // 统一的矩形重叠判定（交集面积 > 较小框面积的一半）：候选框去重 / 补框合并共用，
+  // 避免各处阈值 0.5 / 0.6 不一致导致的重复框或漏框。
+  function overlaps(a, b) {
+    var ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    var iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    return ix * iy > 0.5 * Math.min(a.w * a.h, b.w * b.h);
+  }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function b64ToU8(b64) {
     var bin = atob(b64), n = bin.length, u8 = new Uint8Array(n);
@@ -296,11 +303,6 @@
         cands = cands.filter(function (c) { return c.faint; });  // 只取浅灰水印候选
       }
     } catch (e) { cands = []; }
-    function overlap(a, b) {
-      var ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
-      var iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
-      return ix * iy > 0.5 * Math.min(a.w * a.h, b.w * b.h);
-    }
     var out = base.slice();
     cands.forEach(function (c) {
       var r = {
@@ -308,7 +310,7 @@
         w: Math.round(c.w * p.w), h: Math.round(c.h * p.h)
       };
       if (r.w <= 2 || r.h <= 2) return;
-      if (!out.some(function (q) { return overlap(q, r); })) out.push(r);
+      if (!out.some(function (q) { return overlaps(q, r); })) out.push(r);
     });
     return out;
   }
@@ -515,25 +517,16 @@
         });
       });
       out.sort(function (a, b) { return b.den - a.den; });
-      // 去掉与已选区域高度重叠的
+      // 去掉与已选区域高度重叠的（统一用 overlaps：0.5）
       var picked = [];
       out.forEach(function (r) {
-        var dup = picked.some(function (q) {
-          var ix = Math.max(0, Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x));
-          var iy = Math.max(0, Math.min(r.y + r.h, q.y + q.h) - Math.max(r.y, q.y));
-          return ix * iy > 0.6 * Math.min(r.w * r.h, q.w * q.h);
-        });
+        var dup = picked.some(function (q) { return overlaps(r, q); });
         if (!dup) picked.push(r);
       });
       // 合并浅灰水印候选（旧亮水印检测保持不变，对外效果一致）
       // 浅灰水印是本批素材的真实目标，优先级最高：它先占位，旧亮水印候选若与
       // 浅灰框高度重叠则被跳过（否则细小的浅灰框会被"底部/右下角"大框吞掉）。
       var faint = detectFaintCandidatesFromCanvas(canvas) || [];
-      function overlaps(a, b) {
-        var ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
-        var iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
-        return ix * iy > 0.5 * Math.min(a.w * a.h, b.w * b.h);
-      }
       var merged = faint.slice();
       picked.forEach(function (q) {
         if (!merged.some(function (f) { return overlaps(q, f); })) merged.push(q);
@@ -542,10 +535,11 @@
     } catch (e) { console.warn('候选框检测失败', e); return []; }
   }
 
-  // 浅灰水印候选框：白纸/浅底 + 右下角浅灰平台水印（小红书号等）。
+  // 浅灰水印候选框：白纸/浅底 + 浅灰平台水印（小红书号等），全图分区检测。
   // 与后端 pdf_watermark.auto_locate 同口径：局部 21x21 最亮作纸面基线，
   // 暗度差 d=bg-gray∈[3,55] 且 gray>=210 视为水印；深墨笔画(gray<210)不碰。
-  // 短页水印相对位置更高，起点放宽到 0.70h；同水平带的碎块合并成一个框。
+  // 3x3 九宫格独立检测：右下角 prio 最高（保留既有素材结果），左上/中上/中央等
+  // 其它区也能检出，解决"第一页去掉后面页还有"的跨页漏框；同水平带碎块合并成一框，上限 3。
   function detectFaintCandidatesFromCanvas(canvas) {
     try {
       var maxW = 460, s = Math.min(1, maxW / canvas.width);
@@ -588,47 +582,105 @@
           bg[y2 * w + x2] = deqV2[hd];
         }
       }
-      // 水印掩膜：右下区域，d∈[3,55] 且 gray>=210
-      var x0 = Math.floor(w * 0.55), y0 = Math.floor(h * 0.70);
-      var mask = new Uint8Array(w * h);
-      for (var y3 = y0; y3 < h; y3++) for (var x3 = x0; x3 < w; x3++) {
-        var idx = y3 * w + x3, dd = bg[idx] - g[idx];
-        if (dd >= 3 && dd <= 55 && g[idx] >= 210) mask[idx] = 1;
-      }
-      // 水平带合并：按行投影找水印带（账号行+胶囊），再在带内取左右边界
-      var rowCnt = new Int32Array(h);
-      for (var y4 = y0; y4 < h; y4++) {
-        var cntRow = 0;
-        for (var x4 = x0; x4 < w; x4++) cntRow += mask[y4 * w + x4];
-        rowCnt[y4] = cntRow;
-      }
-      var bands = [], cur = null;
-      for (var y5 = y0; y5 < h; y5++) {
-        if (rowCnt[y5] >= 3) {
-          if (!cur) cur = { y1: y5, y2: y5 };
-          else cur.y2 = y5;
-        } else if (cur) {
-          if (cur.y2 - cur.y1 >= 3) bands.push(cur);
-          cur = null;
+      // 亮像素(gray>=200)积分图：新增区用"邻域绝大多数是亮纸面"排除深色块上的白字误报。
+      // 真水印贴在大片白纸上（邻域亮占比≈1），深色色带上的白字邻域大多是暗的（占比低）。
+      var intPaper = new Int32Array((w + 1) * (h + 1));
+      for (var py = 0; py < h; py++) {
+        var pAcc = 0;
+        for (var px = 0; px < w; px++) {
+          pAcc += (g[py * w + px] >= 200) ? 1 : 0;
+          intPaper[(py + 1) * (w + 1) + (px + 1)] = intPaper[py * (w + 1) + (px + 1)] + pAcc;
         }
       }
-      if (cur && cur.y2 - cur.y1 >= 3) bands.push(cur);
-      var out = [];
-      bands.forEach(function (b) {
-        var bx1 = w, bx2 = -1;
-        for (var y6 = b.y1; y6 <= b.y2; y6++) for (var x5 = x0; x5 < w; x5++) {
-          if (mask[y6 * w + x5]) { if (x5 < bx1) bx1 = x5; if (x5 > bx2) bx2 = x5; }
+      function paperFrac(x1, y1, x2, y2) {
+        x1 = clamp(x1, 0, w - 1); x2 = clamp(x2, 0, w - 1);
+        y1 = clamp(y1, 0, h - 1); y2 = clamp(y2, 0, h - 1);
+        if (x2 < x1 || y2 < y1) return 0;
+        var a = intPaper[y1 * (w + 1) + x1], b = intPaper[y1 * (w + 1) + (x2 + 1)];
+        var cc = intPaper[(y2 + 1) * (w + 1) + x1], dd = intPaper[(y2 + 1) * (w + 1) + (x2 + 1)];
+        return (dd - b - cc + a) / ((x2 - x1 + 1) * (y2 - y1 + 1));
+      }
+      // 在指定归一化矩形区域内检测浅灰水印带（口径不变：d∈[3,55] 且 gray>=210，
+      // gray<150 的深墨笔画天然不满足 d<=55/gray>=210，逐像素不碰）。
+      // 返回 0..多条候选；band 合并逻辑与旧版逐字一致，保证右下 zone 结果不变。
+      function detectInZone(za) {
+        var x0 = Math.floor(za.x0 * w), y0 = Math.floor(za.y0 * h);
+        var x1 = Math.min(w - 1, Math.ceil(za.x1 * w) - 1);
+        var y1 = Math.min(h - 1, Math.ceil(za.y1 * h) - 1);
+        if (x1 <= x0 || y1 <= y0) return [];
+        var mask = new Uint8Array(w * h);
+        var minBg = za.minBg || 0;  // 新增区要求近白纸面基线，排除浅灰底上的深字抗锯齿边误报
+        for (var ya = y0; ya <= y1; ya++) for (var xa = x0; xa <= x1; xa++) {
+          var idxa = ya * w + xa, dda = bg[idxa] - g[idxa];
+          if (dda >= 3 && dda <= 55 && g[idxa] >= 210 && bg[idxa] >= minBg) mask[idxa] = 1;
         }
-        var bw = (bx2 - bx1 + 1) / w, bh = (b.y2 - b.y1 + 1) / h;
-        if (bx2 < bx1 || bw < 0.02 || bh < 0.006) return;
-        var padx = Math.max(0.006, bw * 0.04), pady = Math.max(0.004, bh * 0.3);
-        out.push({
-          name: '浅灰水印', prio: 0, faint: true,
-          x: clamp(bx1 / w - padx, 0, 1), y: clamp(b.y1 / h - pady, 0, 1),
-          w: clamp(bw + padx * 2, 0, 1), h: clamp(bh + pady * 2, 0, 1)
+        // 水平带合并：按行投影找水印带（账号行+胶囊），再在带内取左右边界
+        var rowCnt = new Int32Array(h);
+        for (var yb = y0; yb <= y1; yb++) {
+          var cntRow = 0;
+          for (var xb = x0; xb <= x1; xb++) cntRow += mask[yb * w + xb];
+          rowCnt[yb] = cntRow;
+        }
+        var bands = [], cur = null;
+        for (var yc = y0; yc <= y1; yc++) {
+          if (rowCnt[yc] >= 3) {
+            if (!cur) cur = { y1: yc, y2: yc };
+            else cur.y2 = yc;
+          } else if (cur) {
+            if (cur.y2 - cur.y1 >= 3) bands.push(cur);
+            cur = null;
+          }
+        }
+        if (cur && cur.y2 - cur.y1 >= 3) bands.push(cur);
+        var zout = [];
+        bands.forEach(function (b) {
+          var bx1 = w, bx2 = -1;
+          for (var yd = b.y1; yd <= b.y2; yd++) for (var xd = x0; xd <= x1; xd++) {
+            if (mask[yd * w + xd]) { if (xd < bx1) bx1 = xd; if (xd > bx2) bx2 = xd; }
+          }
+          var bw = (bx2 - bx1 + 1) / w, bh = (b.y2 - b.y1 + 1) / h;
+          if (bx2 < bx1 || bw < 0.02 || bh < 0.006) return;
+          // 新增区：候选带周围（外扩 RAD）必须绝大多数是亮纸面，排除深色块上的白字。
+          if (za.minBg && paperFrac(bx1 - RAD, b.y1 - RAD, bx2 + RAD, b.y2 + RAD) < 0.82) return;
+          var padx = Math.max(0.006, bw * 0.04), pady = Math.max(0.004, bh * 0.3);
+          zout.push({
+            name: za.name, prio: za.prio, faint: true,
+            x: clamp(bx1 / w - padx, 0, 1), y: clamp(b.y1 / h - pady, 0, 1),
+            w: clamp(bw + padx * 2, 0, 1), h: clamp(bh + pady * 2, 0, 1)
+          });
         });
+        return zout;
+      }
+
+      // 全图分区（3x3 九宫格）：右下角维持旧口径 [0.55,0.70]→[1,1] 且 prio=0 最高，
+      // 其余八格覆盖左上/中上/右上/左中/中央/右中/左下/中下，prio=1。
+      // 这样右下角素材结果不变，同时左上/中上/中央水印也能被检出（修复跨页漏检）。
+      // minBg=248：新增区只在近白纸面(21x21 基线>=248)找浅灰水印，避免把浅灰底
+      // (如 0.95 灰)上深色文字的抗锯齿边误判为水印。右下区不加门槛，行为与旧版一致。
+      var PAPER_MIN = 248;
+      var ZONES = [
+        { name: '浅灰水印', x0: 0.55, y0: 0.70, x1: 1,    y1: 1,    prio: 0 },
+        { name: '左上水印', x0: 0,    y0: 0,    x1: 0.34, y1: 0.34, prio: 1, minBg: PAPER_MIN },
+        { name: '中上水印', x0: 0.34, y0: 0,    x1: 0.67, y1: 0.34, prio: 1, minBg: PAPER_MIN },
+        { name: '右上水印', x0: 0.67, y0: 0,    x1: 1,    y1: 0.34, prio: 1, minBg: PAPER_MIN },
+        { name: '左中水印', x0: 0,    y0: 0.34, x1: 0.34, y1: 0.67, prio: 1, minBg: PAPER_MIN },
+        { name: '中央水印', x0: 0.34, y0: 0.34, x1: 0.67, y1: 0.67, prio: 1, minBg: PAPER_MIN },
+        { name: '右中水印', x0: 0.67, y0: 0.34, x1: 1,    y1: 0.67, prio: 1, minBg: PAPER_MIN },
+        { name: '左下水印', x0: 0,    y0: 0.67, x1: 0.34, y1: 1,    prio: 1, minBg: PAPER_MIN },
+        { name: '中下水印', x0: 0.34, y0: 0.67, x1: 0.67, y1: 1,    prio: 1, minBg: PAPER_MIN }
+      ];
+      var all = [];
+      for (var zi = 0; zi < ZONES.length; zi++) {
+        all = all.concat(detectInZone(ZONES[zi]));
+      }
+      // 右下角(和其他低 prio 区)先占位；重叠的用统一 overlaps 去重；上限保持 3。
+      // sort 稳定：同 prio 保持分区声明顺序（右下区在前），保证现有素材检测不变。
+      all.sort(function (a, b) { return a.prio - b.prio; });
+      var out = [];
+      all.forEach(function (cand) {
+        if (!out.some(function (q) { return overlaps(q, cand); })) out.push(cand);
       });
-      return out;
+      return out.slice(0, 3);
     } catch (e) { console.warn('浅灰水印候选检测失败', e); return []; }
   }
 

@@ -98,5 +98,26 @@ check('faint_white 已注册为框架选项', function () {
   assert.ok(/faint_white: '/.test(idx), 'frameworkDesc 缺 faint_white');
 });
 
+check('faint_white：局部窗口与全图口径逐字节等价', function () {
+  const { faintRef } = require('./_faint_ref.js');
+  let seed = 777;
+  function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+  const W = 160, H = 120;
+  const rect = { x: 100, y: 60, w: 45, h: 40 };
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let i = 0; i < W * H; i++) {
+    const c = i * 4;
+    const v = rnd() < 0.6 ? 225 : (rnd() < 0.5 ? 250 : 30);
+    data[c] = v; data[c + 1] = v; data[c + 2] = v; data[c + 3] = 255;
+  }
+  const ref = { width: W, height: H, data: new Uint8ClampedArray(data) };
+  const got = { width: W, height: H, data: new Uint8ClampedArray(data) };
+  faintRef(ref, [rect], 'faint_white');
+  inpaint.faintWatermarkRemove(got, [rect], 'faint_white');
+  let diff = 0;
+  for (let i = 0; i < data.length; i++) if (ref.data[i] !== got.data[i]) diff++;
+  assert.strictEqual(diff, 0, `faint_white 局部与全图口径有 ${diff} 字节差异`);
+});
+
 console.log(`\n合计 ${pass + fail} 项，PASS ${pass}，FAIL ${fail}`);
 if (fail) process.exit(1);
